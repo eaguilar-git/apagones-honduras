@@ -1,0 +1,217 @@
+# Apagones del Sistema Interconectado Nacional de Honduras
+
+Reconstrucción, informe por informe, de qué está dejando a Honduras sin luz.
+
+Este repositorio baja los **informes diarios del Centro Nacional de Despacho
+(CND / ENEE)**, extrae de cada PDF lo que normalmente se queda enterrado en el
+texto, y publica los datos en Excel, CSV y un tablero web.
+
+📊 **[Ver el tablero](https://TU-USUARIO.github.io/apagones-honduras/)** ·
+📁 [Datos en CSV](Salidas/csv) · [Excel](Salidas)
+
+**Cobertura actual:** 307 informes, del 2 de noviembre de 2025 al 7 de
+septiembre de 2026.
+
+---
+
+## Por qué existe
+
+El CND publica un PDF todos los días. Cada uno trae, en la página 1, una tabla
+llamada *"Desconexiones y Carga No Suplida"* con la energía que el sistema no
+alcanzó a servir, repartida en tres causas. Esa tabla es lo que suele citarse.
+
+Pero la causa **concreta** de cada apagón —qué línea se abrió, a qué hora, qué
+subestaciones quedaron en cero voltaje, cuántos MW se perdieron y cuándo
+volvió— está en la página 4, en un bloque de prosa llamado *"Observaciones"*
+que nadie tabula. Y en la página 3 hay una tabla de qué unidades de generación
+están fuera y desde cuándo.
+
+Este pipeline convierte esas tres páginas en datos consultables:
+
+| Página del informe | Contenido | Salida |
+|---|---|---|
+| 1 | Demanda máxima, disponibilidad, embalses, ENS por causa | hoja `Diario` |
+| 2 | Producción bruta por tipo de generación | *no se extrae* |
+| 3 | Indisponibilidades relevantes: unidad, MW, causa, fecha | hoja `Indisponibilidades` |
+| 4 | Observaciones: narrativa de cada evento | hoja `Eventos` |
+
+## ⚠️ Cómo leer el dato principal (importante)
+
+El 90.4 % de toda la energía no suministrada cae en la categoría que el CND
+llama **"Mantenimiento y/o fallas Transmisión y Distribución"**. Es fácil leer
+eso como "el 90 % de los apagones son averías de la red". **No lo es.**
+
+En los mismos 307 informes el CND describe apenas 122 fallas de transmisión,
+casi todas de decenas de MW y minutos de duración: no alcanzan ni de lejos para
+explicar esos 82 811 MWh. Esa categoría absorbe también **la carga que
+desconecta la distribuidora**, y los propios informes lo dicen:
+
+> *"El gráfico de curva de demanda en color gris muestra la proyección de carga
+> desconectada en el SIN… Datos brindados por la empresa distribuidora."*
+
+> *"…aquí no se considera la carga desconectada mediante Distribución (UTCD) a
+> nivel de restauradores."*
+
+Dicho de otro modo: esa barra es en buena medida **racionamiento**, no avería.
+El nombre de la categoría lo oculta. Cualquier análisis que use estos datos
+debería decirlo.
+
+## Lo que muestran los datos
+
+- **La energía no suministrada se triplicó**: de 4 828 MWh en noviembre de 2025
+  a 17 041 MWh en junio de 2026.
+- **Reparto de las causas del CND**: fallas de transmisión y distribución
+  90.4 % · criterios de calidad y seguridad 5.9 % · déficit de generación 3.6 %.
+- **El déficit de generación era cero y aparece de golpe.** Prácticamente 0 de
+  noviembre a abril; 401 MWh en mayo, 911 en agosto y **2 005 MWh en apenas los
+  primeros siete días de septiembre de 2026** — más del doble de todo agosto, en
+  una cuarta parte del tiempo.
+- **El margen de reserva en la punta nocturna cruzó a negativo en mayo de
+  2026**, con mínimo de −107 MW en junio: días en que la demanda superó a la
+  disponibilidad.
+- **Reincidencia concentrada.** Líneas: L441 (18 fallas), L442 (14), L429 (12).
+  Subestaciones: Danlí (32), Pavana (32), Santa Lucía (29).
+
+## Estructura
+
+```
+.
+├── Scripts/
+│   ├── descargar_informes_cnd.py   # baja los PDF del portal del CND
+│   ├── extraer_ens_cnd.py          # PDF  -> Salidas/ENS_CND.xlsx
+│   ├── exportar_csv.py             # xlsx -> Salidas/csv/*.csv
+│   ├── tablero_apagones.py         # xlsx -> Tablero_Apagones.xlsx
+│   └── tablero_web.py              # xlsx -> tablero HTML + docs/index.html
+├── PDFs/                           # informes descargados (no versionados)
+├── Salidas/
+│   ├── ENS_CND.xlsx                # datos crudos extraídos
+│   ├── Tablero_Apagones.xlsx       # panel con ventana de fechas viva
+│   ├── Tablero_Apagones.html       # tablero web autocontenido
+│   └── csv/                        # una hoja por archivo, UTF-8
+└── docs/index.html                 # lo que sirve GitHub Pages
+```
+
+Los PDF **no** están versionados: son 356 MB y el propio pipeline los vuelve a
+bajar. `PDFs/` queda vacía en el clon y se llena en la primera corrida.
+
+## Cómo correrlo
+
+```bash
+pip install -r requirements.txt
+python -m playwright install chromium
+
+cd Scripts
+python descargar_informes_cnd.py     # --todo para recorrer el histórico completo
+python extraer_ens_cnd.py            # --rehacer para reprocesar todo
+python exportar_csv.py
+python tablero_apagones.py
+python tablero_web.py
+```
+
+Las rutas se resuelven desde la ubicación de cada script
+(`BASE_DIR = Path(__file__).resolve().parent.parent`), así que el proyecto se
+puede mover o renombrar sin tocar el código.
+
+El descargador y el extractor son **incrementales**: solo tocan lo que falta.
+La primera corrida completa toma unos 20 minutos; las siguientes, segundos.
+
+## Diccionario de datos
+
+### `Salidas/csv/diario.csv` — una fila por informe
+
+| Columna | Qué es |
+|---|---|
+| `fecha` | día del informe |
+| `ens_total_mwh` | energía no suministrada del día |
+| `ens_deficit_generacion_mwh` | ENS por falta de generación |
+| `ens_criterios_calidad_mwh` | ENS por criterios de calidad, seguridad y desempeño |
+| `ens_fallas_td_mwh` | ENS por mantenimiento y/o fallas de transmisión y distribución (ver la advertencia arriba) |
+| `demanda_pico_manana_mw` / `_noche_mw` | demanda máxima registrada en cada punta |
+| `disponibilidad_total_*_mw` | capacidad disponible en esa hora |
+| `carga_no_suplida_*_mw` | carga no servida en la hora pico |
+| `margen_reserva_*_mw` / `_pct` | disponibilidad menos demanda; negativo = déficit |
+
+### `Salidas/csv/eventos.csv` — una fila por evento descrito en Observaciones
+
+| Columna | Qué es |
+|---|---|
+| `tipo_evento` | clasificación (ver abajo) |
+| `hora_inicio` / `hora_fin` / `duracion_min` | cuándo y cuánto |
+| `mw_carga` / `mwh_carga` | carga desconectada, en la unidad que reporte el CND |
+| `mw_generacion` | generación perdida |
+| `tension_kv` | 69, 138 o 230 kV |
+| `linea` | línea o líneas afectadas (L442, L367…) |
+| `subestaciones` / `circuitos` / `zona` | dónde |
+| `radial` | si la línea es radial (sin respaldo: la subestación queda a cero) |
+| `hora_reposicion` | cuándo se reenergizó |
+| `texto` | el párrafo íntegro del CND, para poder auditar cada fila |
+
+**Valores de `tipo_evento`:** desconexión automática por baja frecuencia
+(EDACBF) · falla en interconexión regional · desconexión por criterios de
+calidad y seguridad · falla en transformador · falla en transmisión ·
+desconexión por falla · desconexión / racionamiento de carga · pérdida de
+generación · mantenimiento programado · nota de embalse · dato de producción no
+reportado · otra observación.
+
+Los tableros cuentan como apagón los primeros nueve. Las notas de embalse y los
+avisos de "dato de producción no reportado" **no** son apagones y se separan.
+
+### `Salidas/csv/indisponibilidades.csv` — unidades de generación fuera de servicio
+
+Unidad, MW indisponibles, causa en las palabras del CND, fecha de
+restablecimiento, y campos derivados: `tipo_causa`, `indisponible_desde`,
+`sin_fecha_de_entrega`, `ya_restablecida`. La columna `revisar` marca las pocas
+filas donde el PDF solapa dos renglones y conviene mirar el original.
+
+## Limitaciones conocidas
+
+- **No todo evento trae cifra.** El CND a veces describe un apagón sin decir
+  cuántos MW. En esos casos `mw_carga` y `mwh_carga` quedan vacíos: 101 de los
+  470 eventos. No se imputan valores.
+- **Tres días sin informe** en el rango: 27 y 29 de diciembre de 2025, y 24 de
+  marzo de 2026. Los días 27/12 y 24/03 el CND publicó un `.xlsx` en vez del
+  PDF; el 29/12 el archivo del portal está truncado.
+- **Las zonas vienen del texto libre** y se normalizan a seis (Oriente,
+  Occidente, Norte, Sur, Centro, Litoral Atlántico). Algunos eventos no
+  mencionan zona.
+- **La clasificación de `tipo_evento` es nuestra**, no del CND: se deduce de la
+  redacción. El párrafo original queda en la columna `texto` para que cualquiera
+  pueda verificarla o reclasificarla.
+- Las coordenadas de la tabla de la página 3 cambian entre informes, así que los
+  bordes de columna se deducen por página; fijarlos a mano devolvía cero filas
+  en algunos días **sin dar error**.
+
+## Fuente
+
+Informes diarios del Centro Nacional de Despacho, ENEE:
+<https://cnd.enee.hn/informe-diario/>
+
+## Licencia
+
+Código bajo [MIT](LICENSE). Los informes del CND son documentos públicos; los
+archivos derivados en `Salidas/` se ofrecen bajo CC BY 4.0 — usalos citando la
+fuente.
+
+---
+
+<details>
+<summary><b>English summary</b></summary>
+
+Honduras' National Dispatch Center (CND) publishes a daily PDF on the national
+grid. Page 1 carries the headline figure — energy not served, split into three
+causes — but the actual cause of each blackout (which line tripped, when, which
+substations went dark, how many MW were lost) sits in a prose block on page 4
+that nobody tabulates, and page 3 lists which generating units are out and since
+when.
+
+This pipeline downloads those reports, parses all three pages, and publishes the
+result as Excel, CSV and an interactive dashboard. Coverage: 307 daily reports,
+2 Nov 2025 – 7 Sep 2026.
+
+**Read the headline number carefully.** 90.4% of unserved energy falls under
+"maintenance and/or transmission and distribution failures", but that bucket
+also absorbs load shed by the distribution utility — the reports say so
+themselves. It is largely rationing, not equipment failure. See the warning
+section above.
+
+</details>
