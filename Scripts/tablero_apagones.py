@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from costo_ens import CENS_CREE, CENS_CRIE
 from extraer_ens_cnd import valores_de_carga
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
@@ -258,6 +259,16 @@ def construir_panel(ws, n_diario, n_apag, n_lineas, tipos_presentes,
     nota(ws, "C4", "◀ Cambia estas dos fechas: todo el panel y sus graficos "
                    "recalculan solos.")
 
+    # precio de la energia no suministrada, editable
+    subtitulo(ws, "A6", "Costo ENS (USD/MWh)")
+    ws["B6"] = CENS_CREE
+    ws["B6"].number_format = "#,##0"
+    ws["B6"].font = Font(bold=True, size=12)
+    ws["B6"].alignment = Alignment(horizontal="center")
+    ws["B6"].border = CAJA
+    nota(ws, "C6", f"CREE: {CENS_CREE:,.0f} (regulatorio Honduras). "
+                   f"CRIE: {CENS_CRIE:,.0f} (planificacion regional).")
+
     # ---- KPIs ----
     subtitulo(ws, "A7", "Resumen del periodo seleccionado")
     kpis = [
@@ -274,6 +285,7 @@ def construir_panel(ws, n_diario, n_apag, n_lineas, tipos_presentes,
          f"=IFERROR(_xlfn.MAXIFS({rango('Diario','H',fd)},{ventana_d}),0)", "#,##0"),
         ("Margen reserva min (MW)",
          f"=IFERROR(_xlfn.MINIFS({rango('Diario','L',fd)},{ventana_d}),0)", "#,##0"),
+        ("Costo ENS (millones USD)", "=$B$9*$B$6/1000000", "#,##0.0"),
     ]
     for i, (etiqueta, formula, fmt) in enumerate(kpis):
         col = get_column_letter(1 + i)

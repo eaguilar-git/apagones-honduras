@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from costo_ens import CENS_CREE, CENS_CRIE
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENTRADA = BASE_DIR / "Salidas" / "ENS_CND.xlsx"
 DESTINO = BASE_DIR / "Salidas" / "csv"
@@ -37,6 +39,10 @@ def main():
         if hoja not in x.sheet_names:
             continue
         df = pd.read_excel(x, hoja)
+        # costo para los usuarios de la energia que no se sirvio (USD)
+        if "ens_total_mwh" in df.columns:
+            df["costo_ens_usd_cree"] = (df["ens_total_mwh"] * CENS_CREE).round(0)
+            df["costo_ens_usd_crie"] = (df["ens_total_mwh"] * CENS_CRIE).round(0)
         salida = DESTINO / f"{nombre}.csv"
         # utf-8-sig para que Excel abra las tildes bien de doble clic
         df.to_csv(salida, index=False, encoding="utf-8-sig")

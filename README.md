@@ -83,9 +83,12 @@ debería decirlo.
 │   ├── extraer_ens_cnd.py          # PDF  -> Salidas/ENS_CND.xlsx
 │   ├── exportar_csv.py             # xlsx -> Salidas/csv/*.csv
 │   ├── ubicar_subestaciones.py     # eventos + circuitos -> ubicaciones.csv
+│   ├── costo_ens.py                # USD/MWh oficiales (CREE y CRIE)
 │   ├── tablero_apagones.py         # xlsx -> Tablero_Apagones.xlsx
 │   └── tablero_web.py              # xlsx -> tablero HTML + docs/index.html
-├── Referencias/circuitos.xlsx      # circuitos de distribución con coordenadas
+├── Referencias/
+│   ├── circuitos.xlsx              # circuitos de distribución con coordenadas
+│   └── honduras_departamentos.json # contornos para el mapa (geoBoundaries/OSM, ODbL)
 ├── PDFs/                           # informes descargados (no versionados)
 ├── Salidas/
 │   ├── ENS_CND.xlsx                # datos crudos extraídos
@@ -124,6 +127,22 @@ puede mover o renombrar sin tocar el código.
 
 El descargador y el extractor son **incrementales**: solo tocan lo que falta.
 La primera corrida completa toma unos 20 minutos; las siguientes, segundos.
+
+## Cuánto cuesta la energía que no se sirvió
+
+El tablero le pone precio a cada MWh no suministrado con dos valores oficiales:
+
+| Valor | USD/MWh | Fuente |
+|---|---|---|
+| Regulatorio de Honduras | **325** | CREE, Reglamento de Tarifas (2019), primer cálculo tarifario; citado en el [Informe del Plan Quinquenal de Negocios 2026-2030](https://www.cree.gob.hn/wp-content/uploads/2026/08/Informe-De-Plan-Quinquenal-de-Negocios-2026-2030.pdf), p. 21 |
+| Regional (MER), escalón 1 | **466** | CRIE, Resolución CRIE-34-2018, déficit de 0 % a 5 % de la demanda; citado en el [Planeamiento Operativo de América Central 2023-2024](https://www.enteoperador.org/archivos/download/Informe_Planeamiento_Operativo_2023-2024-Actualizacion_enero-2023.pdf) del EOR, tabla 5 |
+
+Los escalones de la CRIE suben a 870 (5-10 %), 1,216 (10-30 %) y 2,056 USD/MWh
+(más de 30 %). Es el costo estimado que sufren los usuarios por quedarse sin
+luz, no una pérdida contable de la ENEE. Los valores están en
+`Scripts/costo_ens.py`; en el Excel el precio es la celda `B6` de la hoja
+`Panel` y se puede cambiar. Los CSV traen `costo_ens_usd_cree` y
+`costo_ens_usd_crie`.
 
 ## Automatización
 

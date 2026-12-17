@@ -16,12 +16,24 @@ from pathlib import Path
 
 import pandas as pd
 
+from costo_ens import CENS_CREE, CENS_CRIE, FUENTE_CREE, FUENTE_CRIE
 from extraer_ens_cnd import valores_de_carga
 from ubicar_subestaciones import indice_ubicaciones
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENTRADA = BASE_DIR / "Salidas" / "ENS_CND.xlsx"
 SALIDA = BASE_DIR / "Salidas" / "Tablero_Apagones.html"
+DEPARTAMENTOS = BASE_DIR / "Referencias" / "honduras_departamentos.json"
+NOMBRE_DEPTO = {"Bay Islands": "Islas de la Bahía"}
+
+
+def cargar_departamentos():
+    """Contornos simplificados de los 18 departamentos (geoBoundaries / OSM)."""
+    if not DEPARTAMENTOS.exists():
+        return []
+    datos = json.loads(DEPARTAMENTOS.read_text(encoding="utf-8"))
+    return [{"n": NOMBRE_DEPTO.get(d["n"], d["n"]), "r": d["r"]}
+            for d in datos["departamentos"]]
 
 TIPOS_APAGON = [
     "Desconexion por criterios de calidad y seguridad",
@@ -150,6 +162,9 @@ def construir_datos():
             "tipos": [BONITO[t] for t in TIPOS_APAGON
                       if (ap["tipo_evento"] == t).any()],
             "circuitos": circuitos,
+            "deptos": cargar_departamentos(),
+            "cens": {"cree": CENS_CREE, "crie": CENS_CRIE,
+                     "url_cree": FUENTE_CREE, "url_crie": FUENTE_CRIE},
             "subestaciones": {k: v for k, v in subestaciones.items()
                               if k in usados},
             "actualizado": d["fecha"].max().strftime("%d/%m/%Y")}
@@ -302,6 +317,12 @@ tbody tr:hover{background:var(--panel-2)}
   font-variant-numeric:tabular-nums}
 footer{color:var(--ink-3); font-size:11.5px; border-top:1px solid var(--line);
   padding-top:14px}
+footer a{color:var(--ink-2)}
+.lienzo .depto{fill:var(--panel-2); stroke:var(--line); stroke-width:1}
+.lienzo .depto-n{fill:var(--ink-3); font-size:10px; letter-spacing:.04em;
+  text-transform:uppercase; pointer-events:none}
+.lienzo .etq-se{paint-order:stroke; stroke:var(--panel); stroke-width:3px;
+  stroke-linejoin:round; pointer-events:none}
 @media (prefers-reduced-motion:no-preference){
   .btn,.chip{transition:background-color .12s ease, color .12s ease, border-color .12s ease}
 }
@@ -358,7 +379,11 @@ CUERPO = r"""<div class="envoltura">
   <article class="panel ancho">
     <header>
       <h2>Dónde ocurren los incidentes</h2>
-      <span class="pista">Clic en un punto para filtrar todo el tablero</span>
+      <div class="presets" role="group" aria-label="Tamaño de los círculos">
+        <span class="pista" style="align-self:center">Tamaño por</span>
+        <button class="btn" data-tam="n" aria-pressed="true">Eventos</button>
+        <button class="btn" data-tam="mw">MW desconectados</button>
+      </div>
     </header>
     <div class="leyenda" id="leyenda-mapa"></div>
     <div id="aviso-mapa"></div>
@@ -395,6 +420,13 @@ CUERPO = r"""<div class="envoltura">
 </section>
 
 <footer>
+  <p style="margin:0 0 8px">Costo de la energía no suministrada: se valora cada MWh a
+  <a href="__URL_CREE__">USD __CREE__/MWh, el valor regulatorio de la CREE</a> para
+  Honduras, y como referencia alta a
+  <a href="__URL_CRIE__">USD __CRIE__/MWh, el primer escalón regional de la CRIE</a>
+  (Resolución CRIE-34-2018; los escalones suben hasta USD 2,056/MWh en déficits
+  profundos). Es el costo estimado para los usuarios, no una pérdida contable de la ENEE.</p>
+  Mapa base: departamentos de geoBoundaries / OpenStreetMap (ODbL).
   Fuente: informes diarios del Centro Nacional de Despacho (ENEE). La energia no
   suministrada y sus tres causas vienen de la tabla &laquo;Desconexiones y Carga No
   Suplida&raquo;; los eventos individuales, de la seccion &laquo;Observaciones&raquo; de cada
@@ -433,7 +465,9 @@ const FAMILIAS = [
 const familia = t => FAMILIAS.find(f => f.test(t));
 
 /* ---------- estado ---------- */
-const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:""};
+const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:"", tam:"n"};
+const CENS = D.cens;
+const usdM = mwh => "USD " + nf(mwh*CENS.cree/1e6, 1) + " M";
 const ZONAS = [...new Set(D.eventos.map(e=>e.zo).filter(Boolean))].sort();
 
 const dias = () => D.dias.filter(d => d.f>=st.desde && d.f<=st.hasta);
@@ -535,16 +569,18 @@ function apiladas(cont, filas, series, modo){
 
 /* ---------- mapa ---------- */
 function mapa(cont, ev){
-  const pts = D.circuitos || [], SE = D.subestaciones || {};
+  const pts = D.circuitos || [], SE = D.subestaciones || {}, DEP = D.deptos || [];
   if(!pts.length){ cont.innerHTML = '<p class="vacio">Falta Referencias/circuitos.xlsx.</p>'; return; }
   const w = Math.max(320, cont.clientWidth || 900);
-  const h = Math.max(300, Math.min(540, w * 0.60));
+  const h = Math.max(260, Math.min(560, w * 0.56));
 
-  // caja que encierra la red, con un respiro
+  // caja: el pais entero si hay contornos, si no la red
   let laMin=90, laMax=-90, loMin=180, loMax=-180;
-  pts.forEach(([la,lo]) => { laMin=Math.min(laMin,la); laMax=Math.max(laMax,la);
-                             loMin=Math.min(loMin,lo); loMax=Math.max(loMax,lo); });
-  const m = 0.12;
+  const ampliar = (la,lo) => { laMin=Math.min(laMin,la); laMax=Math.max(laMax,la);
+                               loMin=Math.min(loMin,lo); loMax=Math.max(loMax,lo); };
+  if(DEP.length) DEP.forEach(d => d.r.forEach(r => r.forEach(([lo,la]) => ampliar(la,lo))));
+  else pts.forEach(([la,lo]) => ampliar(la,lo));
+  const m = DEP.length ? 0.04 : 0.12;
   laMin-=m; laMax+=m; loMin-=m; loMax+=m;
   // a esta latitud un grado de longitud mide menos que uno de latitud
   const k = Math.cos((laMin+laMax)/2 * Math.PI/180);
@@ -566,27 +602,69 @@ function mapa(cont, ev){
 
   const gris = tinta("--ink-3");
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Mapa de incidentes">`;
-  pts.forEach(([la,lo]) => {
-    s += `<circle cx="${X(lo).toFixed(1)}" cy="${Y(la).toFixed(1)}" r="1.6" fill="${gris}" opacity="0.34"/>`;
+  // departamentos
+  const centros = [];
+  DEP.forEach(d => {
+    let path = "", mayor = null, aMayor = 0;
+    d.r.forEach(r => {
+      path += "M" + r.map(([lo,la]) => X(lo).toFixed(1)+","+Y(la).toFixed(1)).join("L") + "Z";
+      let ar = 0, cx = 0, cy = 0;
+      for(let i=0;i<r.length-1;i++){
+        const [x1,y1] = [X(r[i][0]), Y(r[i][1])], [x2,y2] = [X(r[i+1][0]), Y(r[i+1][1])];
+        const c = x1*y2 - x2*y1; ar += c; cx += (x1+x2)*c; cy += (y1+y2)*c;
+      }
+      if(Math.abs(ar) > aMayor){ aMayor = Math.abs(ar); mayor = [cx/(3*ar), cy/(3*ar)]; }
+    });
+    s += `<path class="depto" d="${path}"><title>${esc(d.n)}</title></path>`;
+    if(mayor) centros.push([d.n, mayor, aMayor/2]);
   });
+  s += "__ETQ_DEPTO__";
+  pts.forEach(([la,lo]) => {
+    s += `<circle cx="${X(lo).toFixed(1)}" cy="${Y(la).toFixed(1)}" r="1.3" fill="${gris}" opacity="0.28"/>`;
+  });
+  const peso = a => st.tam === "mw" ? a.mw : a.n;
+  const maxPeso = Math.max(1, ...Object.values(cuenta).map(peso));
+  // en pantallas angostas los circulos se encogen con el mapa
+  const f = Math.max(0.5, Math.min(1, w/900));
+  const radio = a => f * (st.tam === "mw"
+    ? 3 + 26*Math.sqrt((a.mw||0)/maxPeso)
+    : 3.2 + 2.4*Math.sqrt(a.n));
   const orden = Object.keys(cuenta).filter(cd => SE[cd])
-                      .sort((a,b) => cuenta[b].n - cuenta[a].n);
+                      .sort((a,b) => peso(cuenta[b]) - peso(cuenta[a]));
   orden.forEach(cd => {
     const a = cuenta[cd], p = SE[cd];
     const dom = Object.keys(a.fam).sort((x,y) => a.fam[y]-a.fam[x])[0];
     const color = tinta(FAMILIAS.find(f => f.id === dom).color);
-    const r = 3.2 + 2.4*Math.sqrt(a.n);
+    const r = radio(a);
     const apagada = st.ses.size && !st.ses.has(cd) ? " apagada" : "";
     s += `<circle class="se${apagada}" data-cd="${cd}" cx="${X(p.lon).toFixed(1)}"`
        + ` cy="${Y(p.lat).toFixed(1)}" r="${r.toFixed(1)}" fill="${color}"`
        + ` fill-opacity="0.72" stroke="${tinta("--panel")}" stroke-width="1.4"/>`;
   });
+  // nombres de departamento solo donde caben y no los tapa un circulo
+  let etq = "";
+  if(w >= 640) centros.filter(c => c[2] > w*w*0.004).forEach(([n,[cx,cy]]) => {
+    const libre = orden.every(cd => {
+      const p = SE[cd], r = radio(cuenta[cd]);
+      return Math.hypot(X(p.lon)-cx, Y(p.lat)-(cy-4)) > r + 10;
+    });
+    if(libre) etq += `<text class="depto-n" x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" text-anchor="middle">${esc(n)}</text>`;
+  });
+  s = s.replace("__ETQ_DEPTO__", etq);
+
   // nombre solo de los mayores, para no tapar el mapa
-  orden.slice(0,8).forEach(cd => {
+  // sin encimar etiquetas: se salta la que choca con una ya puesta
+  const puestas = [];
+  orden.slice(0, w < 640 ? 5 : 8).forEach(cd => {
     const a = cuenta[cd], p = SE[cd];
-    const r = 3.2 + 2.4*Math.sqrt(a.n);
-    s += `<text x="${(X(p.lon)+r+5).toFixed(1)}" y="${(Y(p.lat)+4).toFixed(1)}"`
-       + ` font-size="11.5" fill="${tinta("--ink")}">${esc(p.nombre)} · ${a.n}</text>`;
+    const r = radio(a);
+    const valor = st.tam === "mw" ? nf(a.mw) + " MW" : a.n;
+    const txt = `${p.nombre} · ${valor}`;
+    const x = X(p.lon)+r+5, y = Y(p.lat)+4, ancho = txt.length*6.3;
+    if(puestas.some(q => x < q.x+q.w && q.x < x+ancho && Math.abs(q.y-y) < 14)) return;
+    puestas.push({x, y, w:ancho});
+    s += `<text class="etq-se" x="${x.toFixed(1)}" y="${y.toFixed(1)}"`
+       + ` font-size="11.5" fill="${tinta("--ink")}">${esc(txt)}</text>`;
   });
   s += `</svg>`;
 
@@ -608,7 +686,8 @@ function mapa(cont, ev){
     `<span><i style="background:${tinta(f.color)}"></i>${f.nombre}</span>`).join("");
   $("#pie-mapa").textContent =
     `Los puntos grises son los ${nf(pts.length)} circuitos de distribución: ahí llega la red. `
-    + `El tamaño de cada círculo es el número de eventos, no la energía perdida. `
+    + (st.tam === "mw" ? `El tamaño de cada círculo es la suma de MW de carga desconectada que reporta el CND. `
+                         : `El tamaño de cada círculo es el número de eventos, no la energía perdida. `)
     + `${nf(ev.length - conUbic)} de ${nf(ev.length)} eventos del período no dicen dónde y no aparecen aquí.`;
 
   const aviso = $("#aviso-mapa");
@@ -752,6 +831,7 @@ function render(){
     ["Horas de interrupcion", nf(horas,1), "suma de eventos"],
     ["Mayor evento", mayor ? nf(mayor,1) : "—", "MW desconectados"],
     ["Margen minimo de reserva", marMin==null?"—":nf(marMin), "MW en punta nocturna"],
+    ["Costo para los usuarios", usdM(ensTot), "a USD " + nf(CENS.cree) + "/MWh (CREE)"],
   ];
   $("#kpis").innerHTML = tiles.map(([et,vl,un],i) =>
     `<div class="kpi"><span class="et">${et}</span>
@@ -770,6 +850,9 @@ function render(){
       el sistema dejo de servir <b>${nf(ensTot)} MWh</b>.
       La causa dominante es <b>${SERIES_ENS[iMax].nombre.toLowerCase()}</b>,
       con ${nf(tot[iMax])} MWh &mdash; el <b>${nf(suma?100*tot[iMax]/suma:0,1)}%</b> del total.`;
+    txt += ` Valorada al costo regulatorio de la CREE (USD ${nf(CENS.cree)}/MWh), esa energía
+      equivale a unos <b>${usdM(ensTot)}</b> para los usuarios; con el valor regional de la
+      CRIE (USD ${nf(CENS.crie)}/MWh) serían USD ${nf(ensTot*CENS.crie/1e6,1)} M.`;
     if(porTipo.length) txt += ` De los ${ev.length} eventos descritos, el mas frecuente fue
       <b>${esc(porTipo[0].k.toLowerCase())}</b> (${porTipo[0].n} veces).`;
   }
@@ -782,10 +865,10 @@ function render(){
   apiladas($("#ch-ens"), buckets, SERIES_ENS, modo);
   $("#tb-ens").innerHTML = `<table><thead><tr><th>Periodo</th>` +
     SERIES_ENS.map(s=>`<th class="num">${s.nombre} (MWh)</th>`).join("") +
-    `<th class="num">Total</th></tr></thead><tbody>` +
+    `<th class="num">Total</th><th class="num">Costo (USD M, CREE)</th></tr></thead><tbody>` +
     buckets.map(b=>`<tr><td class="cod">${esc(etiquetaBucket(b.k,modo))}</td>` +
       b.vals.map(v=>`<td class="num">${nf(v)}</td>`).join("") +
-      `<td class="num">${nf(b.total)}</td></tr>`).join("") + `</tbody></table>`;
+      `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
 
   /* mapa */
   mapa($("#ch-mapa"), ev);
@@ -902,6 +985,12 @@ $("#alt-ens").addEventListener("click", e => {
   e.target.textContent = verTabla ? "Ver como grafico" : "Ver como tabla";
 });
 
+document.querySelectorAll("[data-tam]").forEach(b => b.addEventListener("click", () => {
+  st.tam = b.dataset.tam;
+  document.querySelectorAll("[data-tam]").forEach(x => x.setAttribute("aria-pressed", x === b));
+  render();
+}));
+
 let redibujar;
 addEventListener("resize", () => { clearTimeout(redibujar); redibujar = setTimeout(render, 160); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
@@ -918,7 +1007,11 @@ def main():
         print(f"No encuentro {ENTRADA}. Corre antes extraer_ens_cnd.py.")
         return
     datos = construir_datos()
-    inner = CABEZA + "\n" + CUERPO.replace(
+    cuerpo = (CUERPO.replace("__URL_CREE__", FUENTE_CREE)
+              .replace("__URL_CRIE__", FUENTE_CRIE)
+              .replace("__CREE__", f"{CENS_CREE:,.0f}")
+              .replace("__CRIE__", f"{CENS_CRIE:,.0f}"))
+    inner = CABEZA + "\n" + cuerpo.replace(
         "__DATOS__", json.dumps(datos, ensure_ascii=False, separators=(",", ":")))
     html = ('<!doctype html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
