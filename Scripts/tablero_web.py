@@ -9,6 +9,7 @@ Uso:
     python3 tablero_web.py
 """
 
+import base64
 import json
 import re
 import unicodedata
@@ -16,7 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from costo_ens import CENS_CREE, CENS_CRIE, FUENTE_CREE, FUENTE_CRIE
+from costo_ens import (CENS_CREE, CENS_CRIE, CRIE_ESCALONES, FUENTE_CREE, FUENTE_CRIE,
+                       costo_crie_escalonado, demanda_diaria)
 from extraer_ens_cnd import valores_de_carga
 from ubicar_subestaciones import indice_ubicaciones
 
@@ -120,6 +122,9 @@ def construir_datos():
 
     d["fecha"] = pd.to_datetime(d["fecha"])
     d = d.sort_values("fecha")
+    demanda, _ = demanda_diaria(d)
+    d["dem_mwh"] = demanda
+    d["cx"] = [costo_crie_escalonado(e, m) for e, m in zip(d["ens_total_mwh"], demanda)]
     dias = [{
         "f": r["fecha"].strftime("%Y-%m-%d"),
         "t": limpio(r["ens_total_mwh"]), "td": limpio(r["ens_fallas_td_mwh"]),
@@ -127,6 +132,7 @@ def construir_datos():
         "g": limpio(r["ens_deficit_generacion_mwh"]),
         "dem": limpio(r["demanda_pico_noche_mw"]),
         "mar": limpio(r["margen_reserva_noche_mw"]),
+        "cx": round(r["cx"]), "pr": limpio(100 * (r["ens_total_mwh"] or 0) / r["dem_mwh"], 3),
     } for _, r in d.iterrows()]
 
     ev["fecha"] = pd.to_datetime(ev["fecha"])
@@ -164,55 +170,68 @@ def construir_datos():
             "circuitos": circuitos,
             "deptos": cargar_departamentos(),
             "cens": {"cree": CENS_CREE, "crie": CENS_CRIE,
+                     "escalones": [[t * 100, v] for t, v in CRIE_ESCALONES],
                      "url_cree": FUENTE_CREE, "url_crie": FUENTE_CRIE},
             "subestaciones": {k: v for k, v in subestaciones.items()
                               if k in usados},
             "actualizado": d["fecha"].max().strftime("%d/%m/%Y")}
 
 
-CABEZA = r"""<title>Apagones del SIN</title>
+CABEZA = r"""<title>Apagones del SIN · Potencia Honduras</title>
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Lato:wght@400;700;900&family=Outfit:wght@500;600;700;800&display=swap">
 <style>
 :root{
-  --ground:#f4f6f8; --panel:#ffffff; --panel-2:#eaeef2; --line:#dbe2e9;
-  --ink:#101418; --ink-2:#5b646e; --ink-3:#8a949e;
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
-  --crit:#d03b3b; --warn:#fab219; --good:#0ca30c;
+  /* marca Potencia Honduras: rojo #9b0202, cian #00adef, oro #ffde59 */
+  --rojo:#9b0202; --cian:#00adef; --oro:#ffde59; --oro-tinta:#8a6d00;
+  --ground:#f8fafc; --panel:#ffffff; --panel-2:#eef2f6; --line:#e5e9f0;
+  --ink:#1a2332; --ink-2:#3a4759; --ink-3:#6b7a8f;
+  --s1:#00a3e0; --s2:#9b0202; --s3:#e0ad00;
+  --crit:#c01818; --warn:#e0ad00; --good:#1a8870;
   --sombra:0 1px 2px rgba(16,20,24,.06), 0 8px 24px -16px rgba(16,20,24,.28);
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --ground:#0f1215; --panel:#171c21; --panel-2:#212930; --line:#2a323b;
-    --ink:#eef2f6; --ink-2:#9aa5b1; --ink-3:#6f7b87;
-    --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+    --ground:#0e131b; --panel:#161d28; --panel-2:#202938; --line:#2a3445;
+    --ink:#eef2f6; --ink-2:#a9b4c3; --ink-3:#7a889b;
+    --s1:#29bdf5; --s2:#e2453f; --s3:#f0c42c; --oro-tinta:#f0c42c;
     --sombra:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7);
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-  --ground:#0f1215; --panel:#171c21; --panel-2:#212930; --line:#2a323b;
-  --ink:#eef2f6; --ink-2:#9aa5b1; --ink-3:#6f7b87;
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+  --ground:#0e131b; --panel:#161d28; --panel-2:#202938; --line:#2a3445;
+  --ink:#eef2f6; --ink-2:#a9b4c3; --ink-3:#7a889b;
+  --s1:#29bdf5; --s2:#e2453f; --s3:#f0c42c; --oro-tinta:#f0c42c;
   --sombra:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7);
   color-scheme:dark;
 }
 *{box-sizing:border-box}
 body{
   margin:0; background:var(--ground); color:var(--ink);
-  font-family:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-family:"Lato",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
 }
+.marca-barra{background:var(--rojo); color:#fff}
+.marca-barra .dentro{max-width:1360px; margin:0 auto; padding:14px 22px;
+  display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap}
+.marca-barra img{height:34px; width:auto; display:block}
+.marca-barra a{color:#fff; text-decoration:none; font-size:12px; font-weight:700;
+  letter-spacing:.06em; text-transform:uppercase; opacity:.92}
+.marca-barra a:hover{opacity:1; text-decoration:underline}
+.marca-franja{height:4px; background:linear-gradient(90deg, var(--oro) 0 22%, var(--cian) 22% 100%)}
 .envoltura{max-width:1360px; margin:0 auto; padding:28px 22px 64px;
   display:flex; flex-direction:column; gap:18px}
 .eyebrow{margin:0; font-size:11px; font-weight:600; letter-spacing:.13em;
   text-transform:uppercase; color:var(--ink-3)}
-h1{margin:4px 0 2px; font-size:clamp(23px,3.1vw,33px); font-weight:600;
-  letter-spacing:-.02em; text-wrap:balance}
+h1{margin:4px 0 2px; font-family:"Outfit",sans-serif; font-size:clamp(24px,3.2vw,36px);
+  font-weight:800; letter-spacing:-.015em; text-wrap:balance}
 .sub{margin:0; color:var(--ink-2); font-size:13px}
-h2{margin:0; font-size:14px; font-weight:600; letter-spacing:-.01em}
+h2{margin:0; font-family:"Outfit",sans-serif; font-size:15px; font-weight:700; letter-spacing:-.005em}
 
 /* ---------- filtros ---------- */
 .barra{position:sticky; top:0; z-index:30; background:var(--panel);
@@ -233,7 +252,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
   background:var(--panel-2); border:1px solid transparent; border-radius:7px;
   padding:7px 11px; cursor:pointer; min-height:34px; white-space:nowrap}
 .btn:hover{color:var(--ink); border-color:var(--line)}
-.btn[aria-pressed="true"]{background:var(--s1); border-color:var(--s1); color:#fff}
+.btn[aria-pressed="true"]{background:var(--rojo); border-color:var(--rojo); color:#fff}
 .fila-chips{display:flex; flex-wrap:wrap; gap:6px; align-items:center}
 .fila-chips .etq{font-size:10px; font-weight:600; letter-spacing:.1em;
   text-transform:uppercase; color:var(--ink-3); margin-right:2px}
@@ -249,10 +268,11 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .alerta{display:flex; gap:14px; align-items:flex-start; background:var(--panel);
   border:1px solid var(--line); border-left:4px solid var(--warn);
   border-radius:10px; padding:15px 18px}
-.alerta .marca{font-size:10px; font-weight:600; letter-spacing:.12em;
-  text-transform:uppercase; color:var(--warn); white-space:nowrap; padding-top:2px}
+.alerta .marca{font-size:10px; font-weight:700; letter-spacing:.12em;
+  text-transform:uppercase; color:var(--oro-tinta); white-space:nowrap; padding-top:2px}
 .alerta p{margin:0; font-size:14.5px; max-width:78ch}
 .alerta strong{font-weight:600}
+@media (max-width:560px){.alerta{flex-direction:column; gap:6px}}
 
 /* ---------- KPIs ---------- */
 .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:1px;
@@ -262,7 +282,11 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
   flex-direction:column; gap:3px}
 .kpi .et{font-size:10.5px; font-weight:600; letter-spacing:.08em;
   text-transform:uppercase; color:var(--ink-3)}
-.kpi .vl{font-size:27px; font-weight:600; letter-spacing:-.025em; line-height:1.15}
+.kpi .vl{font-family:"Outfit",sans-serif; font-size:27px; font-weight:700; letter-spacing:-.02em; line-height:1.15; white-space:nowrap}
+.kpi.costo{background:linear-gradient(0deg, color-mix(in srgb, var(--oro) 16%, var(--panel)), var(--panel))}
+.kpi.costo .vl{color:var(--rojo)}
+:root[data-theme="dark"] .kpi.costo .vl{color:var(--s2)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kpi.costo .vl{color:var(--s2)}}
 .kpi .un{font-size:11px; color:var(--ink-3); font-weight:500}
 .kpi .vl.neg{color:var(--crit)}
 
@@ -315,8 +339,10 @@ tbody tr:hover{background:var(--panel-2)}
 .tip .r{display:flex; justify-content:space-between; gap:14px}
 .tip .r span:last-child{font-family:"IBM Plex Mono",ui-monospace,monospace;
   font-variant-numeric:tabular-nums}
-footer{color:var(--ink-3); font-size:11.5px; border-top:1px solid var(--line);
+footer{color:var(--ink-3); font-size:11.5px; border-top:3px solid var(--rojo);
   padding-top:14px}
+footer .firma{font-family:"Outfit",sans-serif; color:var(--ink); font-size:13px;
+  font-weight:700; margin:0 0 8px}
 footer a{color:var(--ink-2)}
 .lienzo .depto{fill:var(--panel-2); stroke:var(--line); stroke-width:1}
 .lienzo .depto-n{fill:var(--ink-3); font-size:10px; letter-spacing:.04em;
@@ -329,10 +355,15 @@ footer a{color:var(--ink-2)}
 </style>"""
 
 
-CUERPO = r"""<div class="envoltura">
+CUERPO = r"""<div class="marca-barra"><div class="dentro">
+  <img src="__LOGO__" alt="Potencia Honduras">
+  <a href="https://potenciahonduras.asjhonduras.com/">Una iniciativa de ASJ</a>
+</div></div>
+<div class="marca-franja"></div>
+<div class="envoltura">
 
 <header>
-  <p class="eyebrow">Centro Nacional de Despacho · Honduras</p>
+  <p class="eyebrow">Tablero de apagones · datos del Centro Nacional de Despacho</p>
   <h1>Apagones del Sistema Interconectado Nacional</h1>
   <p class="sub">Reconstruido de los informes diarios del CND · datos al <span id="actualizado"></span></p>
 </header>
@@ -420,12 +451,15 @@ CUERPO = r"""<div class="envoltura">
 </section>
 
 <footer>
-  <p style="margin:0 0 8px">Costo de la energía no suministrada: se valora cada MWh a
-  <a href="__URL_CREE__">USD __CREE__/MWh, el valor regulatorio de la CREE</a> para
-  Honduras, y como referencia alta a
-  <a href="__URL_CRIE__">USD __CRIE__/MWh, el primer escalón regional de la CRIE</a>
-  (Resolución CRIE-34-2018; los escalones suben hasta USD 2,056/MWh en déficits
-  profundos). Es el costo estimado para los usuarios, no una pérdida contable de la ENEE.</p>
+  <p class="firma">Potencia Honduras · una iniciativa de ASJ, Asociación para una Sociedad más Justa</p>
+  <p style="margin:0 0 8px">Costo de la energía no suministrada. <b>CRIE escalonado:</b>
+  cada día la ENS se compara con la demanda de energía del día (producción bruta de la
+  página 2 del informe más la ENS) y se cobra por tramos, como en la
+  <a href="__URL_CRIE__">Resolución CRIE-34-2018</a>: hasta el 5% de la demanda a
+  USD 466/MWh, del 5% al 10% a 870, del 10% al 30% a 1,216 y más allá a 2,056. Al usar el
+  día completo y no la hora, el escalonado tiende a quedarse corto en las horas pico.
+  <b>CREE:</b> <a href="__URL_CREE__">USD __CREE__/MWh</a>, el valor regulatorio de
+  Honduras. Ambos son el costo estimado para los usuarios, no una pérdida contable de la ENEE.</p>
   Mapa base: departamentos de geoBoundaries / OpenStreetMap (ODbL).
   Fuente: informes diarios del Centro Nacional de Despacho (ENEE). La energia no
   suministrada y sus tres causas vienen de la tabla &laquo;Desconexiones y Carga No
@@ -785,9 +819,9 @@ function porBucket(ds, modo){
   const m = new Map();
   ds.forEach(d => {
     const k = clave(d.f, modo);
-    const a = m.get(k) || {k, vals:[0,0,0], total:0, mar:Infinity};
+    const a = m.get(k) || {k, vals:[0,0,0], total:0, cx:0, mar:Infinity};
     a.vals[0]+=d.td||0; a.vals[1]+=d.c||0; a.vals[2]+=d.g||0;
-    a.total += d.t||0;
+    a.total += d.t||0; a.cx += d.cx||0;
     if(d.mar!=null) a.mar = Math.min(a.mar, d.mar);
     m.set(k,a);
   });
@@ -820,6 +854,8 @@ function render(){
 
   /* KPIs */
   const ensTot = ds.reduce((a,d)=>a+(d.t||0),0);
+  const cxTot = ds.reduce((a,d)=>a+(d.cx||0),0);
+  const prMax = ds.reduce((a,d)=>Math.max(a, d.pr||0),0);
   const horas = ev.reduce((a,e)=>a+(e.h||0),0);
   const mayor = ev.reduce((a,e)=>Math.max(a, e.mw||0), 0);
   const mars = ds.map(d=>d.mar).filter(v=>v!=null);
@@ -831,10 +867,11 @@ function render(){
     ["Horas de interrupcion", nf(horas,1), "suma de eventos"],
     ["Mayor evento", mayor ? nf(mayor,1) : "—", "MW desconectados"],
     ["Margen minimo de reserva", marMin==null?"—":nf(marMin), "MW en punta nocturna"],
-    ["Costo para los usuarios", usdM(ensTot), "a USD " + nf(CENS.cree) + "/MWh (CREE)"],
+    ["Costo ENS · CRIE", "$" + nf(cxTot/1e6,1) + " M", "USD, escalonado (prom. " + nf(ensTot ? cxTot/ensTot : 0) + "/MWh)"],
+    ["Costo ENS · CREE", "$" + nf(ensTot*CENS.cree/1e6,1) + " M", "USD, a " + nf(CENS.cree) + "/MWh"],
   ];
   $("#kpis").innerHTML = tiles.map(([et,vl,un],i) =>
-    `<div class="kpi"><span class="et">${et}</span>
+    `<div class="kpi${i>=6 ? " costo" : ""}"><span class="et">${et}</span>
      <span class="vl${i===5 && marMin<0 ? " neg":""}">${vl}</span>
      <span class="un">${un}</span></div>`).join("");
 
@@ -850,9 +887,10 @@ function render(){
       el sistema dejo de servir <b>${nf(ensTot)} MWh</b>.
       La causa dominante es <b>${SERIES_ENS[iMax].nombre.toLowerCase()}</b>,
       con ${nf(tot[iMax])} MWh &mdash; el <b>${nf(suma?100*tot[iMax]/suma:0,1)}%</b> del total.`;
-    txt += ` Valorada al costo regulatorio de la CREE (USD ${nf(CENS.cree)}/MWh), esa energía
-      equivale a unos <b>${usdM(ensTot)}</b> para los usuarios; con el valor regional de la
-      CRIE (USD ${nf(CENS.crie)}/MWh) serían USD ${nf(ensTot*CENS.crie/1e6,1)} M.`;
+    txt += ` Con la metodología escalonada de la CRIE esa energía le costó a los usuarios
+      unos <b>USD ${nf(cxTot/1e6,1)} M</b>; al precio regulatorio de la CREE
+      (USD ${nf(CENS.cree)}/MWh) serían USD ${nf(ensTot*CENS.cree/1e6,1)} M. El día más
+      hondo faltó el ${nf(prMax,1)}% de la demanda.`;
     if(porTipo.length) txt += ` De los ${ev.length} eventos descritos, el mas frecuente fue
       <b>${esc(porTipo[0].k.toLowerCase())}</b> (${porTipo[0].n} veces).`;
   }
@@ -865,10 +903,10 @@ function render(){
   apiladas($("#ch-ens"), buckets, SERIES_ENS, modo);
   $("#tb-ens").innerHTML = `<table><thead><tr><th>Periodo</th>` +
     SERIES_ENS.map(s=>`<th class="num">${s.nombre} (MWh)</th>`).join("") +
-    `<th class="num">Total</th><th class="num">Costo (USD M, CREE)</th></tr></thead><tbody>` +
+    `<th class="num">Total</th><th class="num">Costo CRIE (USD M)</th><th class="num">Costo CREE (USD M)</th></tr></thead><tbody>` +
     buckets.map(b=>`<tr><td class="cod">${esc(etiquetaBucket(b.k,modo))}</td>` +
       b.vals.map(v=>`<td class="num">${nf(v)}</td>`).join("") +
-      `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
+      `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.cx/1e6,2)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
 
   /* mapa */
   mapa($("#ch-mapa"), ev);
@@ -1007,7 +1045,11 @@ def main():
         print(f"No encuentro {ENTRADA}. Corre antes extraer_ens_cnd.py.")
         return
     datos = construir_datos()
-    cuerpo = (CUERPO.replace("__URL_CREE__", FUENTE_CREE)
+    logo = BASE_DIR / "Referencias" / "logo_potencia_blanco.png"
+    logo_uri = ("data:image/png;base64," + base64.b64encode(logo.read_bytes()).decode()
+                if logo.exists() else "")
+    cuerpo = (CUERPO.replace("__LOGO__", logo_uri)
+              .replace("__URL_CREE__", FUENTE_CREE)
               .replace("__URL_CRIE__", FUENTE_CRIE)
               .replace("__CREE__", f"{CENS_CREE:,.0f}")
               .replace("__CRIE__", f"{CENS_CRIE:,.0f}"))

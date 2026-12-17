@@ -27,3 +27,44 @@ FUENTE_CREE = ("https://www.cree.gob.hn/wp-content/uploads/2026/08/"
                "Informe-De-Plan-Quinquenal-de-Negocios-2026-2030.pdf")
 FUENTE_CRIE = ("https://www.enteoperador.org/archivos/download/"
                "Informe_Planeamiento_Operativo_2023-2024-Actualizacion_enero-2023.pdf")
+
+
+# --------------------------------------------------------------------------
+# Costo escalonado CRIE
+# --------------------------------------------------------------------------
+# La CRIE no pone un solo precio: la energia que falta se reparte en tramos
+# segun que tan hondo es el deficit respecto de la demanda. Igual que en los
+# modelos de planificacion, cada tramo se cobra a su precio: si un dia falta
+# el 7 % de la demanda, el primer 5 % se paga a 466 y el 2 % restante a 870.
+
+def costo_crie_escalonado(ens_mwh, demanda_mwh):
+    """USD de un dia. demanda_mwh = energia servida + ENS."""
+    if not ens_mwh or ens_mwh <= 0 or not demanda_mwh or demanda_mwh <= 0:
+        return 0.0
+    costo, piso = 0.0, 0.0
+    for tope, precio in CRIE_ESCALONES:
+        tramo = min(ens_mwh, tope * demanda_mwh) - piso * demanda_mwh
+        if tramo <= 0:
+            break
+        costo += tramo * precio
+        piso = tope
+    return costo
+
+
+def demanda_diaria(df):
+    """Serie con la demanda de energia de cada dia (MWh) = producida + ENS.
+
+    La energia producida sale de la pagina 2 del informe. Cuando falta, o es
+    un valor que no cuadra con la demanda pico (algunos informes traen el
+    total mal escrito), se estima con la demanda pico nocturna y el factor de
+    carga tipico del resto de los dias. Devuelve tambien que dias se estimaron.
+    """
+    import pandas as pd
+    pico = df[["demanda_pico_manana_mw", "demanda_pico_noche_mw"]].max(axis=1)
+    energia = df.get("energia_producida_mwh", pd.Series(index=df.index, dtype=float))
+    factor = energia / (pico * 24)
+    valido = factor.between(0.6, 1.05)
+    tipico = factor[valido].median() if valido.any() else 0.85
+    estimada = ~valido
+    energia = energia.where(valido, pico * 24 * tipico)
+    return energia + df["ens_total_mwh"].fillna(0), estimada

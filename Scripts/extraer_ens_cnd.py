@@ -505,11 +505,39 @@ def extraer_eventos(pdf, ruta: Path, fecha) -> list[dict]:
 # orquestacion
 # --------------------------------------------------------------------------
 
+def energia_producida(texto: str):
+    """MWh producidos en el dia, de la pagina 2 (PRODUCCION BRUTA POR TIPO).
+
+    El grafico de dona trae cada tipo como 'MWh (pct%)' y el total en el
+    centro, sin porcentaje. Si el total no aparece se estima dividiendo la
+    suma de los tipos rotulados entre la suma de sus porcentajes.
+    """
+    if not texto or "PRODUCCI" not in sin_tildes(texto).upper():
+        return None
+    partes = [(float(v.replace(",", "")), float(pct)) for v, pct in
+              re.findall(r"([\d,]+\.\d{2})\s*\((\d+(?:\.\d+)?)\s*%\)", texto)]
+    sueltos = [float(v.replace(",", "")) for v in
+               re.findall(r"(?<![\d,.])([\d,]{4,}\.\d{2})(?!\s*\()", texto)]
+    suma = sum(v for v, _ in partes)
+    pct = sum(p for _, p in partes)
+    estimado = suma / (pct / 100) if partes and pct > 50 else None
+    # el total es el suelto que mejor coincide con lo que implican los porcentajes
+    if estimado:
+        cerca = [v for v in sueltos if abs(v - estimado) / estimado < 0.03]
+        if cerca:
+            return round(max(cerca), 2)
+        return round(estimado, 2)
+    return None
+
+
 def procesar_pdf(ruta: Path):
     """Devuelve (resumen, eventos, indisponibilidades). Lanza excepcion si falla."""
     with pdfplumber.open(ruta) as pdf:
         fecha = fecha_desde_nombre(ruta.name)
         resumen = extraer_resumen(pdf.pages[0].extract_text() or "", ruta)
+        if len(pdf.pages) > 1:
+            resumen["energia_producida_mwh"] = energia_producida(
+                pdf.pages[1].extract_text() or "")
         eventos = extraer_eventos(pdf, ruta, fecha)
         indisp = extraer_indisponibilidades(pdf, ruta, fecha)
     return resumen, eventos, indisp

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from costo_ens import CENS_CREE, CENS_CRIE
+from costo_ens import CENS_CREE, CENS_CRIE, costo_crie_escalonado, demanda_diaria
 from extraer_ens_cnd import valores_de_carga
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
@@ -52,7 +52,7 @@ CAUSAS_ENS = [
 ]
 
 # paleta validada (modo claro)
-AZUL, NARANJA, AQUA = "2A78D6", "EB6834", "1BAF7A"
+AZUL, NARANJA, AQUA = "00A3E0", "9B0202", "E0AD00"  # marca Potencia
 TINTA, TINTA2 = "0B0B0B", "52514E"
 SUPERFICIE, BORDE_SUAVE = "FCFCFB", "E4E3DE"
 CRITICO, ADVERTENCIA = "D03B3B", "FAB219"
@@ -121,6 +121,11 @@ def preparar():
     diario["fecha"] = pd.to_datetime(diario["fecha"])
     diario = diario.sort_values("fecha").reset_index(drop=True)
     diario["mes"] = diario["fecha"].dt.strftime("%Y-%m")
+    demanda, _ = demanda_diaria(diario)
+    diario["demanda_energia_mwh"] = demanda.round(1)
+    diario["profundidad_deficit_pct"] = (100 * diario["ens_total_mwh"] / demanda).round(3)
+    diario["costo_ens_usd_crie"] = [round(costo_crie_escalonado(e, m))
+                                    for e, m in zip(diario["ens_total_mwh"], demanda)]
 
     eventos["fecha"] = pd.to_datetime(eventos["fecha"])
     eventos["zona_norm"] = eventos["zona"].map(normalizar_zona)
@@ -266,8 +271,8 @@ def construir_panel(ws, n_diario, n_apag, n_lineas, tipos_presentes,
     ws["B6"].font = Font(bold=True, size=12)
     ws["B6"].alignment = Alignment(horizontal="center")
     ws["B6"].border = CAJA
-    nota(ws, "C6", f"CREE: {CENS_CREE:,.0f} (regulatorio Honduras). "
-                   f"CRIE: {CENS_CRIE:,.0f} (planificacion regional).")
+    nota(ws, "C6", f"Precio CREE (regulatorio Honduras). El costo CRIE usa "
+                   f"sus escalones por profundidad del deficit: 466 / 870 / 1,216 / 2,056.")
 
     # ---- KPIs ----
     subtitulo(ws, "A7", "Resumen del periodo seleccionado")
@@ -285,7 +290,9 @@ def construir_panel(ws, n_diario, n_apag, n_lineas, tipos_presentes,
          f"=IFERROR(_xlfn.MAXIFS({rango('Diario','H',fd)},{ventana_d}),0)", "#,##0"),
         ("Margen reserva min (MW)",
          f"=IFERROR(_xlfn.MINIFS({rango('Diario','L',fd)},{ventana_d}),0)", "#,##0"),
-        ("Costo ENS (millones USD)", "=$B$9*$B$6/1000000", "#,##0.0"),
+        ("Costo ENS CREE (millones USD)", "=$B$9*$B$6/1000000", "#,##0.0"),
+        ("Costo ENS CRIE escalonado (millones USD)",
+         f"=SUMIFS({rango('Diario', COL_COSTO_CRIE, fd)},{ventana_d})/1000000", "#,##0.0"),
     ]
     for i, (etiqueta, formula, fmt) in enumerate(kpis):
         col = get_column_letter(1 + i)
@@ -423,8 +430,14 @@ COLS_DIARIO = [
     ("margen_reserva_noche_pct", "Margen reserva noche (%)"),
     ("hora_pico_manana", "Hora pico manana"),
     ("hora_pico_noche", "Hora pico noche"),
+    ("demanda_energia_mwh", "Demanda de energia (MWh)"),
+    ("profundidad_deficit_pct", "ENS / demanda (%)"),
+    ("costo_ens_usd_crie", "Costo ENS CRIE escalonado (USD)"),
     ("archivo", "Archivo"),
 ]
+
+COL_COSTO_CRIE = get_column_letter(
+    [c for c, _ in COLS_DIARIO].index("costo_ens_usd_crie") + 1)
 
 COLS_EVENTOS = [
     ("fecha", "Fecha"), ("tipo_evento", "Tipo de evento"),
