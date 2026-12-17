@@ -15,7 +15,7 @@
   --rojo:#9b0202; --cian:#00adef; --oro:#ffde59; --oro-tinta:#8a6d00;
   --ground:#f8fafc; --panel:#ffffff; --panel-2:#eef2f6; --line:#e5e9f0;
   --ink:#1a2332; --ink-2:#3a4759; --ink-3:#6b7a8f;
-  --s1:#00a3e0; --s2:#9b0202; --s3:#e0ad00;
+  --s1:#00a3e0; --s2:#9b0202; --s3:#e0ad00; --s4:#6d4fb3;
   --crit:#c01818; --warn:#e0ad00; --good:#1a8870;
   --sombra:0 1px 2px rgba(16,20,24,.06), 0 8px 24px -16px rgba(16,20,24,.28);
   color-scheme:light;
@@ -24,7 +24,7 @@
   :root:not([data-theme="light"]){
     --ground:#0e131b; --panel:#161d28; --panel-2:#202938; --line:#2a3445;
     --ink:#eef2f6; --ink-2:#a9b4c3; --ink-3:#7a889b;
-    --s1:#29bdf5; --s2:#e2453f; --s3:#f0c42c; --oro-tinta:#f0c42c;
+    --s1:#29bdf5; --s2:#e2453f; --s3:#f0c42c; --s4:#a98be8; --oro-tinta:#f0c42c;
     --sombra:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7);
     color-scheme:dark;
   }
@@ -32,7 +32,7 @@
 :root[data-theme="dark"]{
   --ground:#0e131b; --panel:#161d28; --panel-2:#202938; --line:#2a3445;
   --ink:#eef2f6; --ink-2:#a9b4c3; --ink-3:#7a889b;
-  --s1:#29bdf5; --s2:#e2453f; --s3:#f0c42c; --oro-tinta:#f0c42c;
+  --s1:#29bdf5; --s2:#e2453f; --s3:#f0c42c; --s4:#a98be8; --oro-tinta:#f0c42c;
   --sombra:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7);
   color-scheme:dark;
 }
@@ -303,6 +303,7 @@ footer a{color:var(--ink-2)}
       <div class="presets" role="group" aria-label="Vista del mapa">
         <button class="btn" data-vista="se" aria-pressed="true">Subestaciones</button>
         <button class="btn" data-vista="red" aria-pressed="false">Líneas de transmisión</button>
+        <button class="btn" data-vista="def" aria-pressed="false">Déficit por zona</button>
       </div>
     </header>
     <div id="vista-se">
@@ -315,6 +316,11 @@ footer a{color:var(--ink-2)}
       <div id="aviso-mapa"></div>
       <div class="lienzo" id="ch-mapa"></div>
       <p class="pista" id="pie-mapa"></p>
+    </div>
+    <div id="vista-def" hidden>
+      <div class="leyenda" id="leyenda-def"></div>
+      <div class="lienzo" id="ch-def"></div>
+      <p class="pista" id="pie-def"></p>
     </div>
     <div id="vista-red" hidden>
       <p class="pista" style="margin:0 0 8px">Clic en una línea para filtrar el tablero por ella.</p>
@@ -438,8 +444,10 @@ function etiquetaBucket(k, modo){
 const FAMILIAS = [
   {id:"falla", nombre:"Fallas de red", color:"--s2",
    test:t => /falla|interconexi/i.test(t)},
+  {id:"deficit", nombre:"Déficit de generación", color:"--s4",
+   test:t => /racionamiento|frecuencia|p[eé]rdida de generaci/i.test(t)},
   {id:"desconexion", nombre:"Desconexion de carga", color:"--s1",
-   test:t => /criterios|racionamiento|frecuencia|desconexi/i.test(t)},
+   test:t => /criterios|desconexi/i.test(t)},
   {id:"otro", nombre:"Generacion y mantenimiento", color:"--s3", test:() => true},
 ];
 const familia = t => FAMILIAS.find(f => f.test(t));
@@ -1005,7 +1013,7 @@ function aHash(){
   if(st.sem) p.set("sem", st.sem);
   if(st.def) p.set("def", "1");
   if(st.tam !== "n") p.set("tam", st.tam);
-  if(st.vista === "red") p.set("vista", "red");
+  if(st.vista !== "se") p.set("vista", st.vista);
   const h = p.toString();
   history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
 }
@@ -1017,7 +1025,7 @@ function deHash(){
   if(p.get("q")){ $("#buscar").value = p.get("q"); st.q = pelar(p.get("q")); }
   st.dur = +(p.get("dur")||0); st.sem = p.get("sem")||""; st.def = p.get("def")==="1";
   if(p.get("tam")) st.tam = p.get("tam");
-  st.vista = p.get("vista") === "red" ? "red" : "se";
+  st.vista = ["red","def"].includes(p.get("vista")) ? p.get("vista") : "se";
   const marcar = (sel, ok) => document.querySelectorAll(sel).forEach(b => b.setAttribute("aria-pressed", String(ok(b))));
   marcar("[data-tipo]", b => st.tipos.has(b.dataset.tipo)); marcar("[data-zona]", b => st.zonas.has(b.dataset.zona));
   marcar("[data-kv]", b => st.kv.has(b.dataset.kv)); marcar("[data-cf]", b => st.cf.has(b.dataset.cf));
@@ -1039,6 +1047,55 @@ function descargarCSV(){
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = `apagones_${st.desde}_${st.hasta}.csv`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- deficit de generacion por zona ---------- */
+// Zonas operativas que nombra el CND, asignadas por departamento (aproximado)
+const ZONA_DEPTO = {"Cortés":"Norte","Santa Bárbara":"Norte","Yoro":"Norte",
+  "Atlántida":"Litoral Atlántico","Colón":"Litoral Atlántico","Islas de la Bahía":"Litoral Atlántico","Gracias a Dios":"Litoral Atlántico",
+  "Copán":"Occidente","Ocotepeque":"Occidente","Lempira":"Occidente","Intibucá":"Occidente",
+  "Francisco Morazán":"Centro","Comayagua":"Centro","La Paz":"Centro",
+  "El Paraíso":"Oriente","Olancho":"Oriente","Choluteca":"Sur","Valle":"Sur"};
+function mapaDeficit(cont, ev, ds){
+  const DEP = D.deptos || [];
+  const w = Math.max(320, cont.clientWidth || 900), h = Math.max(260, Math.min(600, w * 0.56));
+  const {X, Y} = proyectar(w, h);
+  const def = ev.filter(e => familia(e.tp).id === "deficit");
+  const z = {}, nac = {n:0, mw:0, mwh:0};
+  def.forEach(e => { const a = e.zo ? (z[e.zo] || (z[e.zo] = {n:0, mw:0, mwh:0})) : nac;
+    a.n++; a.mw += e.mw||0; a.mwh += e.mwh||0; });
+  const maxN = Math.max(1, ...Object.values(z).map(a => a.n));
+  const color = tinta("--s4"), ink = tinta("--ink"), ink2 = tinta("--ink-2"), panel = tinta("--panel"), linea = tinta("--line");
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Deficit de generacion por zona">`;
+  const caja = {};
+  DEP.forEach(d => {
+    const zo = ZONA_DEPTO[d.n], a = z[zo];
+    const path = d.r.map(r => "M" + r.map(([lo,la]) => X(lo).toFixed(1)+","+Y(la).toFixed(1)).join("L") + "Z").join("");
+    s += `<path class="depto dz" data-z="${esc(zo||"")}" d="${path}"`
+       + (a ? ` style="fill:${color};fill-opacity:${(0.18 + 0.6*a.n/maxN).toFixed(2)}"` : "") + `/>`;
+    d.r.forEach(r => r.forEach(([lo,la]) => { const b = caja[zo] || (caja[zo] = [1e9,1e9,-1e9,-1e9]);
+      b[0]=Math.min(b[0],X(lo)); b[1]=Math.min(b[1],Y(la)); b[2]=Math.max(b[2],X(lo)); b[3]=Math.max(b[3],Y(la)); }));
+  });
+  Object.entries(caja).forEach(([zo, b]) => {
+    const a = z[zo], x = (b[0]+b[2])/2, y = (b[1]+b[3])/2;
+    s += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${ink}" style="pointer-events:none">${esc(zo)}</text>`;
+    s += `<text x="${x.toFixed(1)}" y="${(y+14).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="${ink2}" style="pointer-events:none">${a ? nf(a.n)+(a.n===1?" evento":" eventos") : "sin eventos"}</text>`;
+  });
+  // recuadro de alcance nacional
+  const bw = Math.min(260, w*0.42), bx = w - bw - 8, by = 8;
+  s += `<rect x="${bx}" y="${by}" width="${bw}" height="72" rx="8" fill="${panel}" stroke="${color}" stroke-width="1.5"/>`
+     + `<text x="${bx+12}" y="${by+20}" font-size="10" font-weight="700" fill="${color}" letter-spacing=".06em">A NIVEL NACIONAL, SIN ZONA</text>`
+     + `<text x="${bx+12}" y="${by+42}" font-size="17" font-weight="700" fill="${ink}">${nf(nac.n)} eventos</text>`
+     + `<text x="${bx+12}" y="${by+61}" font-size="11" fill="${ink2}">${nf(nac.mw)} MW desconectados${nac.mwh ? " · "+nf(nac.mwh)+" MWh" : ""}</text>`;
+  s += `</svg>`;
+  pintar(cont, s, [[".dz", el => { const zo = el.dataset.z, a = z[zo];
+    return `<b>${esc(zo)}</b>` + (a ? `<div class="r"><span>Eventos</span><span>${nf(a.n)}</span></div><div class="r"><span>MW desconectados</span><span>${nf(a.mw,1)}</span></div>`
+      + (a.mwh ? `<div class="r"><span>MWh reportados</span><span>${nf(a.mwh,1)}</span></div>` : "") : `<div class="r"><span>Sin eventos de déficit en el rango</span></div>`); }]]);
+  const ensDef = ds.reduce((t,d) => t + (d.g||0), 0);
+  $("#leyenda-def").innerHTML = `<span><i style="background:${color}"></i>Racionamiento, baja frecuencia y pérdida de generación (más oscuro, más eventos)</span>`;
+  $("#pie-def").textContent = `${nf(def.length)} eventos de déficit en el rango; ${nf(nac.n)} el CND los reporta "a nivel nacional" sin decir dónde, `
+    + `por eso van en el recuadro y no en el mapa. La ENS por déficit de generación del resumen diario suma ${nf(ensDef)} MWh en el rango. `
+    + `Las zonas son las que nombra el CND; su asignación por departamento es aproximada.`;
 }
 
 function render(){
@@ -1104,8 +1161,9 @@ function render(){
       `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.cx/1e6,2)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
 
   /* mapa */
-  $("#vista-se").hidden = st.vista === "red"; $("#vista-red").hidden = st.vista !== "red";
-  if(st.vista !== "red") mapa($("#ch-mapa"), ev);
+  $("#vista-se").hidden = st.vista !== "se"; $("#vista-red").hidden = st.vista !== "red"; $("#vista-def").hidden = st.vista !== "def";
+  if(st.vista === "se") mapa($("#ch-mapa"), ev);
+  if(st.vista === "def") mapaDeficit($("#ch-def"), ev, ds);
 
   /* red de transmision */
   if(st.vista === "red") mapaRed($("#ch-red"), ev);
