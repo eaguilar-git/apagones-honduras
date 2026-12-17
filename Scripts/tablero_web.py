@@ -531,26 +531,28 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   <article class="panel ancho">
     <header>
       <h2>Dónde ocurren los incidentes</h2>
-      <div class="presets" role="group" aria-label="Tamaño de los círculos">
+      <div class="presets" role="group" aria-label="Vista del mapa">
+        <button class="btn" data-vista="se" aria-pressed="true">Subestaciones</button>
+        <button class="btn" data-vista="red" aria-pressed="false">Líneas de transmisión</button>
+      </div>
+    </header>
+    <div id="vista-se">
+      <div class="presets" role="group" aria-label="Tamaño de los círculos" style="margin-bottom:10px">
         <span class="pista" style="align-self:center">Tamaño por</span>
         <button class="btn" data-tam="n" aria-pressed="true">Eventos</button>
         <button class="btn" data-tam="mw">MW desconectados</button>
       </div>
-    </header>
-    <div class="leyenda" id="leyenda-mapa"></div>
-    <div id="aviso-mapa"></div>
-    <div class="lienzo" id="ch-mapa"></div>
-    <p class="pista" id="pie-mapa"></p>
-  </article>
-
-  <article class="panel ancho">
-    <header>
-      <h2>Red de transmisión: dónde falla</h2>
-      <span class="pista">Clic en una línea para filtrar el tablero por ella</span>
-    </header>
-    <div class="leyenda" id="leyenda-red"></div>
-    <div class="lienzo" id="ch-red"></div>
-    <p class="pista" id="pie-red"></p>
+      <div class="leyenda" id="leyenda-mapa"></div>
+      <div id="aviso-mapa"></div>
+      <div class="lienzo" id="ch-mapa"></div>
+      <p class="pista" id="pie-mapa"></p>
+    </div>
+    <div id="vista-red" hidden>
+      <p class="pista" style="margin:0 0 8px">Clic en una línea para filtrar el tablero por ella.</p>
+      <div class="leyenda" id="leyenda-red"></div>
+      <div class="lienzo" id="ch-red"></div>
+      <p class="pista" id="pie-red"></p>
+    </div>
   </article>
 
   <article class="panel">
@@ -674,7 +676,7 @@ const FAMILIAS = [
 const familia = t => FAMILIAS.find(f => f.test(t));
 
 /* ---------- estado ---------- */
-const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:"", tam:"n",
+const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:"", tam:"n", vista:"se",
             kv:new Set(), dur:0, sem:"", def:false, cf:new Set(), rest:"zo"};
 const DIA_SEM = f => new Date(f+"T00:00:00").getDay();   // 0 = domingo
 const finde = f => { const d = DIA_SEM(f); return d===0 || d===6; };
@@ -1116,7 +1118,7 @@ function mapaRed(cont, ev){
   const fuera = Object.keys(cuenta).filter(l => !R.lineas.some(t => t[0]===l));
   const nRutas = R.lineas.filter(t => RUTAS[t[0]+"|"+t[1]+"|"+t[2]]).length;
   $("#pie-red").textContent = `Líneas existentes según el Anexo del PERT 2026-2035 (ENEE). ${nRutas} de ${R.lineas.length} tramos `
-    + `siguen su trazado real de OpenStreetMap; los demás van rectos. ${(R.osm||[]).length} subestaciones están en su punto `
+    + `siguen su trazado real de OpenStreetMap; los demás van rectos. ${(R.osm||[]).filter(c => R.subestaciones[c]).length} subestaciones están en su punto `
     + `exacto de OpenStreetMap y el resto a nivel de localidad. `
     + `${nf(conLinea)} de ${nf(ev.length)} eventos del período nombran una línea`
     + (fuera.length ? `; ${fuera.length} de las líneas nombradas no están en el mapa (${fuera.slice(0,6).join(", ")}${fuera.length>6?"…":""}).` : ".");
@@ -1237,6 +1239,7 @@ function aHash(){
   if(st.sem) p.set("sem", st.sem);
   if(st.def) p.set("def", "1");
   if(st.tam !== "n") p.set("tam", st.tam);
+  if(st.vista === "red") p.set("vista", "red");
   const h = p.toString();
   history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
 }
@@ -1248,11 +1251,13 @@ function deHash(){
   if(p.get("q")){ $("#buscar").value = p.get("q"); st.q = pelar(p.get("q")); }
   st.dur = +(p.get("dur")||0); st.sem = p.get("sem")||""; st.def = p.get("def")==="1";
   if(p.get("tam")) st.tam = p.get("tam");
+  st.vista = p.get("vista") === "red" ? "red" : "se";
   const marcar = (sel, ok) => document.querySelectorAll(sel).forEach(b => b.setAttribute("aria-pressed", String(ok(b))));
   marcar("[data-tipo]", b => st.tipos.has(b.dataset.tipo)); marcar("[data-zona]", b => st.zonas.has(b.dataset.zona));
   marcar("[data-kv]", b => st.kv.has(b.dataset.kv)); marcar("[data-cf]", b => st.cf.has(b.dataset.cf));
   marcar("[data-dur]", b => +b.dataset.dur === st.dur); marcar("[data-sem]", b => b.dataset.sem === st.sem);
   marcar("[data-def]", () => st.def); marcar("[data-tam]", b => b.dataset.tam === st.tam);
+  marcar("[data-vista]", b => b.dataset.vista === st.vista);
   const d = p.get("desde") || PRIMERA, h = p.get("hasta") || ULTIMA;
   if(p.get("desde") || p.get("hasta")) document.querySelectorAll("[data-preset]").forEach(o => o.setAttribute("aria-pressed","false"));
   fijarRango(d < PRIMERA ? PRIMERA : d, h > ULTIMA ? ULTIMA : h);
@@ -1333,10 +1338,11 @@ function render(){
       `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.cx/1e6,2)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
 
   /* mapa */
-  mapa($("#ch-mapa"), ev);
+  $("#vista-se").hidden = st.vista === "red"; $("#vista-red").hidden = st.vista !== "red";
+  if(st.vista !== "red") mapa($("#ch-mapa"), ev);
 
   /* red de transmision */
-  mapaRed($("#ch-red"), ev);
+  if(st.vista === "red") mapaRed($("#ch-red"), ev);
 
   /* mapa de calor */
   calor($("#ch-calor"), ev);
@@ -1545,6 +1551,11 @@ $("#alt-ens").addEventListener("click", e => {
   e.target.textContent = verTabla ? "Ver como grafico" : "Ver como tabla";
 });
 
+document.querySelectorAll("[data-vista]").forEach(b => b.addEventListener("click", () => {
+  st.vista = b.dataset.vista;
+  document.querySelectorAll("[data-vista]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
 document.querySelectorAll("[data-tam]").forEach(b => b.addEventListener("click", () => {
   st.tam = b.dataset.tam;
   document.querySelectorAll("[data-tam]").forEach(x => x.setAttribute("aria-pressed", x === b));
