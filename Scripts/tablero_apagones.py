@@ -214,8 +214,9 @@ def volcar_tabla(ws, df, titulo_hoja=None, congelar="A2"):
                           f"{get_column_letter(len(df.columns))}{inicio + len(df)}")
     ws.freeze_panes = f"A{inicio + 1}"
     for j, col in enumerate(df.columns, start=1):
-        ancho = max(11, min(46, int(df[col].astype(str).str.len().max() or 10) + 3,
-                            len(str(col)) + 14))
+        largo = df[col].astype(str).str.len().max()
+        largo = 10 if pd.isna(largo) or not largo else int(largo)
+        ancho = max(11, min(46, largo + 3, len(str(col)) + 14))
         ws.column_dimensions[get_column_letter(j)].width = ancho
     for j, col in enumerate(df.columns, start=1):
         if "fecha" in str(col).lower():
