@@ -329,7 +329,9 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .chip[aria-pressed="true"] .pt{background:var(--ground)}
 
 /* ---------- filtros desplegables, seleccion multiple ---------- */
-.filtros-dd{display:flex; flex-wrap:wrap; gap:8px}
+.filtros-dd{display:flex; flex-wrap:wrap; gap:8px; position:sticky; top:var(--barra-h,0px); z-index:29;
+  background:var(--ground); padding:10px 0; margin:-10px 0}
+.filtros-dd.pegado{box-shadow:0 8px 14px -12px rgba(0,0,0,.35)}
 .dd{position:relative}
 .dd summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px;
   font-size:12.5px; background:var(--panel); border:1px solid var(--line); border-radius:8px;
@@ -357,7 +359,11 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
   box-shadow:inset 0 0 0 2.5px var(--panel)}
 .dd-panel .chip[aria-pressed="true"] .pt{background:var(--ink-3)}
 .dd-panel .chip[data-dur]::before{border-radius:50%}
-@media (max-width:600px){ .dd{flex:1 1 calc(50% - 8px)} .dd-panel{min-width:0; width:max(100%,240px)} }
+@media (max-width:600px){ .barra{position:static} .filtros-dd{top:0; gap:6px; padding:8px 0} .dd{flex:1 1 calc(33% - 6px)}
+  .dd summary{min-height:34px; padding:6px 24px 6px 8px; flex-direction:column; align-items:flex-start; gap:0}
+  .dd summary::after{right:9px} .dd-et{font-size:9px} .dd-v{font-size:12px; max-width:100%}
+  .dd-panel{min-width:0; width:max(100%,240px)}
+  .dd:nth-child(3n) .dd-panel{left:auto; right:0} }
 
 /* ---------- alerta ---------- */
 .alerta{display:flex; gap:14px; align-items:flex-start; background:var(--panel);
@@ -1526,6 +1532,13 @@ function resumirDD(){
 document.addEventListener("click", e => document.querySelectorAll(".dd[open]").forEach(d => { if(!d.contains(e.target)) d.open = false; }));
 document.querySelectorAll(".dd").forEach(d => d.addEventListener("toggle", () => {
   if(d.open) document.querySelectorAll(".dd[open]").forEach(o => { if(o !== d) o.open = false; }); }));
+{ const barra = $(".barra"), raiz = document.documentElement;
+  const medir = () => raiz.style.setProperty("--barra-h",
+    getComputedStyle(barra).position === "sticky" ? barra.offsetHeight + "px" : "0px");
+  const roBarra = new ResizeObserver(medir); roBarra.observe(barra); addEventListener("resize", medir); medir(); }
+{ const fd = $(".filtros-dd"), centinela = document.createElement("div");
+  fd.before(centinela);
+  new IntersectionObserver(([x]) => fd.classList.toggle("pegado", !x.isIntersecting)).observe(centinela); }
 document.addEventListener("keydown", e => { if(e.key === "Escape") document.querySelectorAll(".dd[open]").forEach(d => d.open = false); });
 document.querySelectorAll("[data-def]").forEach(b => b.addEventListener("click", () => {
   st.def = !st.def; b.setAttribute("aria-pressed", String(st.def)); render(); }));
