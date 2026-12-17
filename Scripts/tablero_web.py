@@ -331,6 +331,24 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 /* ---------- filtros desplegables, seleccion multiple ---------- */
 .filtros-dd{display:flex; flex-wrap:wrap; gap:8px; position:sticky; top:var(--barra-h,0px); z-index:29;
   background:var(--ground); padding:10px 0; margin:-10px 0}
+.nav-sec{flex:1 0 100%; display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; order:-1}
+.nav-sec a{flex:none; font-size:12.5px; font-weight:600; color:var(--ink-2); text-decoration:none;
+  padding:6px 11px; border-radius:999px}
+.nav-sec a:hover{color:var(--ink); background:var(--panel-2)}
+.nav-sec a.activa{background:var(--ink); color:var(--ground)}
+.bloque{display:flex; flex-direction:column; gap:16px; scroll-margin-top:var(--pegado-h,0px)}
+.bloque + .bloque{margin-top:18px; padding-top:22px; border-top:1px solid var(--line)}
+.bloque-cab{display:flex; flex-direction:column; gap:4px}
+.bloque-t{margin:0; font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--rojo)}
+.bloque-h{margin:0; font-family:Outfit,system-ui,sans-serif; font-size:clamp(19px,2.2vw,25px); font-weight:600;
+  line-height:1.25; color:var(--ink); max-width:62ch}
+.bloque-h:empty{display:none}
+.hallazgos{margin:0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px}
+.hallazgos li{background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--c,var(--rojo)); border-radius:10px}
+.hallazgos a{display:block; padding:13px 15px; color:var(--ink); text-decoration:none; font-size:14.5px; line-height:1.4}
+.hallazgos a:hover{background:var(--panel-2)}
+.hallazgos b{font-weight:700}
+.hallazgos small{display:block; margin-top:6px; font-size:11.5px; color:var(--ink-3); font-weight:600}
 .filtros-dd.pegado{box-shadow:0 8px 14px -12px rgba(0,0,0,.35)}
 .dd{position:relative}
 .dd summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px;
@@ -493,6 +511,9 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
 </div>
 
 <div class="filtros-dd">
+  <nav class="nav-sec" aria-label="Secciones">
+    <a href="#sec-resumen" data-ir="resumen">Resumen</a><a href="#sec-donde" data-ir="donde">Dónde</a><a href="#sec-porque" data-ir="porque">Por qué</a><a href="#sec-cuando" data-ir="cuando">Cuándo</a><a href="#sec-gen" data-ir="gen">Generación</a><a href="#sec-datos" data-ir="datos">Datos</a>
+  </nav>
   <details class="dd"><summary><span class="dd-et">Causa</span><span class="dd-v" data-todo="Todas">Todas</span></summary>
     <div class="dd-panel" id="chips-tipo"></div></details>
   <details class="dd"><summary><span class="dd-et">Zona</span><span class="dd-v" data-todo="Todas">Todas</span></summary>
@@ -515,14 +536,15 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
     <div class="dd-panel" id="chips-cf"></div></details>
 </div>
 
+<section class="bloque" id="sec-resumen">
+  <div class="bloque-cab"><h2 class="bloque-t">Resumen</h2><p class="bloque-h" id="h-resumen"></p></div>
+<ol class="hallazgos" id="hallazgos"></ol>
 <section class="alerta">
   <span class="marca">Causa dominante</span>
   <p id="alerta-txt"></p>
 </section>
-
 <section class="kpis" id="kpis"></section>
-
-<section class="rejilla">
+<div class="rejilla">
   <article class="panel ancho">
     <header>
       <h2>Energia no suministrada por causa</h2>
@@ -533,7 +555,11 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
     <div class="scroll-x oculto" id="tb-ens"></div>
     <button class="btn" id="alt-ens" style="align-self:flex-start">Ver como tabla</button>
   </article>
-
+</div>
+</section>
+<section class="bloque" id="sec-donde">
+  <div class="bloque-cab"><h2 class="bloque-t">Dónde falla</h2><p class="bloque-h" id="h-donde"></p></div>
+<div class="rejilla">
   <article class="panel ancho">
     <header>
       <h2>Dónde ocurren los incidentes</h2>
@@ -566,13 +592,43 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
       <p class="pista" id="pie-red"></p>
     </div>
   </article>
-
+  <article class="panel">
+    <header><h2>Subestaciones mas afectadas</h2><span class="pista">Top 10</span></header>
+    <div class="lienzo" id="ch-se"></div>
+  </article>
+  <article class="panel">
+    <header><h2>Lineas con mas fallas</h2><span class="pista">Top 10</span></header>
+    <div class="lienzo" id="ch-lineas"></div>
+  </article>
+</div>
+<section class="panel">
+  <header><h2>Líneas crónicas</h2><span class="pista">Las que más se repiten en el rango y cada cuánto fallan</span></header>
+  <div class="scroll-x"><table id="tabla-cronicas"></table></div>
+</section>
+</section>
+<section class="bloque" id="sec-porque">
+  <div class="bloque-cab"><h2 class="bloque-t">Por qué falla</h2><p class="bloque-h" id="h-porque"></p></div>
+<div class="rejilla">
+  <article class="panel">
+    <header><h2>Eventos por tipo</h2><span class="pista" id="n-tipos"></span></header>
+    <div class="leyenda" id="leyenda-fam"></div>
+    <div class="lienzo" id="ch-tipos"></div>
+  </article>
+  <article class="panel">
+    <header><h2>Causas físicas que menciona el CND</h2><span class="pista" id="n-cf"></span></header>
+    <div class="lienzo" id="ch-cf"></div>
+    <p class="pista">Solo cuentan los eventos cuyo texto nombra la causa. La mayoría no la dice.</p>
+  </article>
+</div>
+</section>
+<section class="bloque" id="sec-cuando">
+  <div class="bloque-cab"><h2 class="bloque-t">Cuándo y cuánto dura</h2><p class="bloque-h" id="h-cuando"></p></div>
+<div class="rejilla">
   <article class="panel">
     <header><h2>Cuándo empiezan los eventos</h2><span class="pista">Hora de inicio por día de la semana</span></header>
     <div class="lienzo" id="ch-calor"></div>
     <p class="pista" id="pie-calor"></p>
   </article>
-
   <article class="panel">
     <header><h2>Cuánto tarda en volver la luz</h2><span class="pista">Mediana de horas por evento</span></header>
     <div class="presets" role="group" aria-label="Agrupar por">
@@ -582,7 +638,11 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
     <div class="lienzo" id="ch-rest"></div>
     <p class="pista" id="pie-rest"></p>
   </article>
-
+</div>
+</section>
+<section class="bloque" id="sec-gen">
+  <div class="bloque-cab"><h2 class="bloque-t">Generación y déficit</h2><p class="bloque-h" id="h-gen"></p></div>
+<div class="rejilla">
   <article class="panel ancho">
     <header>
       <h2>Generación fuera de servicio y déficit</h2>
@@ -591,52 +651,27 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
     <div class="leyenda" id="leyenda-gen"></div>
     <div class="lienzo" id="ch-gen"></div>
   </article>
-
   <article class="panel">
     <header><h2>Unidades más tiempo fuera</h2><span class="pista">MW promedio indisponibles en el rango · Top 10</span></header>
     <div class="lienzo" id="ch-unid"></div>
   </article>
-
-  <article class="panel">
-    <header><h2>Causas físicas que menciona el CND</h2><span class="pista" id="n-cf"></span></header>
-    <div class="lienzo" id="ch-cf"></div>
-    <p class="pista">Solo cuentan los eventos cuyo texto nombra la causa. La mayoría no la dice.</p>
-  </article>
-
-  <article class="panel">
-    <header><h2>Eventos por tipo</h2><span class="pista" id="n-tipos"></span></header>
-    <div class="leyenda" id="leyenda-fam"></div>
-    <div class="lienzo" id="ch-tipos"></div>
-  </article>
-
   <article class="panel">
     <header><h2>Margen de reserva en la punta nocturna</h2>
       <span class="pista">Disponibilidad menos demanda (MW)</span></header>
     <div class="lienzo" id="ch-margen"></div>
   </article>
-
-  <article class="panel">
-    <header><h2>Lineas con mas fallas</h2><span class="pista">Top 10</span></header>
-    <div class="lienzo" id="ch-lineas"></div>
-  </article>
-
-  <article class="panel">
-    <header><h2>Subestaciones mas afectadas</h2><span class="pista">Top 10</span></header>
-    <div class="lienzo" id="ch-se"></div>
-  </article>
+</div>
 </section>
-
-<section class="panel">
-  <header><h2>Líneas crónicas</h2><span class="pista">Las que más se repiten en el rango y cada cuánto fallan</span></header>
-  <div class="scroll-x"><table id="tabla-cronicas"></table></div>
-</section>
-
+<section class="bloque" id="sec-datos">
+  <div class="bloque-cab"><h2 class="bloque-t">Datos</h2><p class="bloque-h" id="h-datos"></p></div>
 <section class="panel">
   <header><h2>Detalle de eventos</h2>
     <div class="presets"><span class="pista" id="conteo-tabla" style="align-self:center"></span>
     <button class="btn" id="csv">Descargar CSV</button></div></header>
   <div class="scroll-x"><table id="tabla"></table></div>
 </section>
+</section>
+
 
 <footer>
   <p class="firma">Potencia Honduras · una iniciativa de ASJ, Asociación para una Sociedad más Justa</p>
@@ -685,7 +720,7 @@ const FAMILIAS = [
    test:t => /racionamiento|frecuencia|p[eé]rdida de generaci/i.test(t)},
   {id:"desconexion", nombre:"Desconexion de carga", color:"--s1",
    test:t => /criterios|desconexi/i.test(t)},
-  {id:"otro", nombre:"Generacion y mantenimiento", color:"--s3", test:() => true},
+  {id:"otro", nombre:"Mantenimiento y otros", color:"--s3", test:() => true},
 ];
 const familia = t => FAMILIAS.find(f => f.test(t));
 
@@ -1030,7 +1065,7 @@ function porBucket(ds, modo){
 const SERIES_ENS = [
   {nombre:"Fallas de transmision y distribucion", color:"--s1", campo:"td"},
   {nombre:"Criterios de calidad y seguridad", color:"--s2", campo:"c"},
-  {nombre:"Deficit de generacion", color:"--s3", campo:"g"},
+  {nombre:"Déficit de generación", color:"--s4", campo:"g"},
 ];
 
 function conteo(lista, llave){
@@ -1189,7 +1224,7 @@ function barrasLinea(cont, filas, modo){
   const banda = aw/filas.length, bw = Math.max(3, Math.min(36, banda*0.6));
   const topeB = techo(Math.max(1, ...filas.map(f=>f.b))), topeL = techo(Math.max(1, ...filas.map(f=>f.l||0)));
   const yB = v => pT + ah - (v/topeB)*ah, yL = v => pT + ah - (v/topeL)*ah;
-  const linea = tinta("--line"), ink3 = tinta("--ink-3"), cB = tinta("--s3"), cL = tinta("--s2");
+  const linea = tinta("--line"), ink3 = tinta("--ink-3"), cB = tinta("--s4"), cL = tinta("--s2");
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Generacion fuera y deficit">`;
   for(let i=0;i<=4;i++){
     const yy = pT + ah - ah*i/4;
@@ -1338,6 +1373,44 @@ function mapaDeficit(cont, ev, ds){
     + `Las zonas son las que nombra el CND; su asignación por departamento es aproximada.`;
 }
 
+/* ---------- hallazgos y titulares de cada seccion ---------- */
+function hallazgos(ds, ev){
+  const T = ds.reduce((a,d) => (a.t+=d.t||0, a.td+=d.td||0, a.c+=d.c||0, a.g+=d.g||0, a), {t:0, td:0, c:0, g:0});
+  const pc = (x, y) => y ? nf(100*x/y, 0) + "%" : "—";
+  const H = {};
+  // resumen
+  const causas = [["fallas de transmisión y distribución", T.td], ["criterios de calidad y seguridad", T.c], ["déficit de generación", T.g]].sort((a,b)=>b[1]-a[1]);
+  H.resumen = T.t ? `El ${pc(causas[0][1], T.t)} de la energía no suministrada viene de ${causas[0][0]}.` : "";
+  // donde
+  const porSe = {}; ev.forEach(e => (e.se_cods||[]).forEach(c => porSe[c] = (porSe[c]||0) + 1));
+  const topSe = Object.entries(porSe).sort((a,b)=>b[1]-a[1])[0];
+  const porL = {}; ev.forEach(e => (e.ln||[]).forEach(l => porL[l] = (porL[l]||0) + 1));
+  const conL = ev.filter(e => (e.ln||[]).length).length, topL = Object.entries(porL).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const sumL = topL.reduce((t,x)=>t+x[1],0);
+  H.donde = topL.length >= 3 && conL ? `Tres líneas, ${topL.map(x=>x[0]).join(", ")}, suman ${nf(sumL)} fallas: el ${pc(sumL, conL)} de los eventos que nombran una línea.`
+          : topSe ? `${esc((D.subestaciones[topSe[0]]||{}).nombre || topSe[0])} es la subestación con más eventos (${nf(topSe[1])}).` : "";
+  // por que
+  const porT = {}; ev.forEach(e => porT[e.tp] = (porT[e.tp]||0) + 1);
+  const topT = Object.entries(porT).sort((a,b)=>b[1]-a[1])[0];
+  H.porque = topT ? `"${esc(topT[0])}" es el tipo de evento más frecuente: ${nf(topT[1])} de ${nf(ev.length)} (${pc(topT[1], ev.length)}).` : "";
+  // cuando
+  const hrs = Array(24).fill(0); let nh = 0;
+  ev.forEach(e => { const hh = e.hi ? parseInt(e.hi, 10) : NaN; if(hh>=0 && hh<24){ hrs[hh]++; nh++; } });
+  const pico = hrs.indexOf(Math.max(...hrs)), noche = hrs.slice(17,23).reduce((a,b)=>a+b,0);
+  const durs = ev.map(e => e.h).filter(x => x > 0);
+  H.cuando = nh ? `El ${pc(noche, nh)} de los eventos empieza entre las 17:00 y las 22:59; la hora más cargada es de ${pico}:00 a ${pico}:59.`
+    + (durs.length ? ` La luz tarda ${nf(mediana(durs),1)} h en volver, en la mediana.` : "") : "";
+  // generacion
+  const diasDef = ds.filter(d => (d.g||0) > 0);
+  H.gen = diasDef.length ? `Hubo racionamiento por falta de generación en ${nf(diasDef.length)} días, con ${nf(T.g)} MWh sin servir, entre ${fechaCorta(diasDef[0].f)} y ${fechaCorta(diasDef[diasDef.length-1].f)}.`
+        : "No hubo racionamiento por déficit de generación en este rango.";
+  H.datos = `${nf(ev.length)} eventos en el rango, con su descripción original del CND.`;
+  Object.entries(H).forEach(([k,v]) => { const el = $("#h-"+k); if(el) el.innerHTML = v; });
+  const items = [["donde","--s2"],["porque","--s1"],["cuando","--s3"],["gen","--s4"]].filter(([k]) => H[k]);
+  const nombres = {donde:"Dónde falla", porque:"Por qué", cuando:"Cuándo", gen:"Generación"};
+  $("#hallazgos").innerHTML = items.map(([k,c]) => `<li style="--c:var(${c})"><a href="#sec-${k}" data-ir="${k}">${H[k]}<small>${nombres[k]} →</small></a></li>`).join("");
+}
+
 function render(){
   const ds = dias(), ev = eventos(), modo = modoDe(ds.length);
   const buckets = porBucket(ds, modo);
@@ -1428,7 +1501,7 @@ function render(){
     a.b += d.g||0; a.mw += IND_DIA[d.f]||0; a.n++; gen.set(k, a); });
   const filasGen = [...gen.values()].sort((x,y)=>x.k<y.k?-1:1).map(a => ({k:a.k, b:a.b, l:a.n ? a.mw/a.n : 0}));
   $("#leyenda-gen").innerHTML = `<span><i style="background:${tinta("--s2")}"></i>MW de generación indisponibles, promedio diario</span>`
-    + `<span><i style="background:${tinta("--s3")}"></i>ENS por déficit de generación (MWh)</span>`;
+    + `<span><i style="background:${tinta("--s4")}"></i>ENS por déficit de generación (MWh)</span>`;
   barrasLinea($("#ch-gen"), filasGen, modo);
 
   /* unidades mas tiempo fuera */
@@ -1476,6 +1549,7 @@ function render(){
   barrasH($("#ch-se"), conteo(ev, e=>e.se).slice(0,10)
     .map(o=>({etiqueta:o.k, valor:o.n, detalle:det(o)})), 26, "--s1");
 
+  hallazgos(ds, ev);
   aHash();
   if(typeof resumirDD === "function") resumirDD();
 
@@ -1594,6 +1668,17 @@ document.querySelectorAll(".dd").forEach(d => d.addEventListener("toggle", () =>
   const medir = () => raiz.style.setProperty("--barra-h",
     getComputedStyle(barra).position === "sticky" ? barra.offsetHeight + "px" : "0px");
   const roBarra = new ResizeObserver(medir); roBarra.observe(barra); addEventListener("resize", medir); medir(); }
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-ir]"); if(!a) return;
+  e.preventDefault(); const sec = $("#sec-" + a.dataset.ir); if(sec) sec.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+});
+{ const fd = $(".filtros-dd"), raiz = document.documentElement;
+  const alto = () => raiz.style.setProperty("--pegado-h", (parseFloat(getComputedStyle(raiz).getPropertyValue("--barra-h"))||0) + fd.offsetHeight + 8 + "px");
+  const roFd = new ResizeObserver(alto); roFd.observe(fd); addEventListener("resize", alto); alto();
+  const links = [...document.querySelectorAll(".nav-sec a")];
+  const obsSec = new IntersectionObserver(xs => xs.forEach(x => { if(x.isIntersecting)
+    links.forEach(l => l.classList.toggle("activa", "sec-" + l.dataset.ir === x.target.id)); }), {rootMargin:"-35% 0px -60% 0px"});
+  document.querySelectorAll(".bloque").forEach(b => obsSec.observe(b)); }
 { const fd = $(".filtros-dd"), centinela = document.createElement("div");
   fd.before(centinela);
   new IntersectionObserver(([x]) => fd.classList.toggle("pegado", !x.isIntersecting)).observe(centinela); }
