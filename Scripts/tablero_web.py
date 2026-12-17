@@ -26,7 +26,58 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ENTRADA = BASE_DIR / "Salidas" / "ENS_CND.xlsx"
 SALIDA = BASE_DIR / "Salidas" / "Tablero_Apagones.html"
 DEPARTAMENTOS = BASE_DIR / "Referencias" / "honduras_departamentos.json"
+RED = BASE_DIR / "Referencias" / "red_transmision.json"
+
+# causas fisicas que el CND menciona en el texto de Observaciones
+CAUSAS_FISICAS = [
+    ("Vegetación", r"[áa]rbol|vegetaci|rama[s]?\b|maleza|bamb[uú]"),
+    ("Incendio o quema", r"incendio|quema|fuego"),
+    ("Lluvia o tormenta", r"lluvi|tormenta|descarga[s]? atmosf|rayo|tempestad|viento"),
+    ("Daño en equipo o estructura", r"aislador|cruce[t]?a?|estructura|conductor|poste|torre"),
+    ("Animal", r"animal|\baves?\b|zopilote|iguana|garrobo|ardilla|serpiente"),
+    ("Vandalismo o robo", r"vandal|robo|hurto"),
+]
 NOMBRE_DEPTO = {"Bay Islands": "Islas de la Bahía"}
+
+
+def causas_fisicas(texto):
+    t = sin_tildes(str(texto or "")).lower()
+    return [n for n, pat in CAUSAS_FISICAS if re.search(sin_tildes(pat), t)]
+
+
+def cargar_red():
+    if not RED.exists():
+        return {"subestaciones": {}, "lineas": []}
+    r = json.loads(RED.read_text(encoding="utf-8"))
+    return {"subestaciones": r["subestaciones"], "lineas": r["lineas"]}
+
+
+def cargar_indisponibilidades(x, fechas):
+    """Unidades fuera de servicio por dia: [dia, unidad, MW, tipo]."""
+    if "Indisponibilidades" not in x.sheet_names:
+        return {"u": [], "t": [], "r": []}
+    i = pd.read_excel(x, "Indisponibilidades")
+    i = i[~i["ya_restablecida"].fillna(False).astype(bool)]
+    i = i.dropna(subset=["mw_indisponibles", "unidad"])
+    i["fecha"] = pd.to_datetime(i["fecha"]).dt.strftime("%Y-%m-%d")
+    # un mismo nombre aparece con y sin tilde: se agrupa sin tildes y se
+    # muestra la grafia mas comun, en mayusculas iniciales
+    i["unidad"] = i["unidad"].astype(str).str.strip().str.replace(r"\s+", " ", regex=True)
+    clave = i["unidad"].map(lambda u: sin_tildes(u).upper())
+    grafia = i.groupby(clave)["unidad"].agg(
+        lambda s: max(s.value_counts().items(),
+                      key=lambda kv: (any(ord(ch) > 127 for ch in kv[0]), kv[1]))[0])
+    i["unidad"] = clave.map(grafia).str.title().str.replace(r"\bU(\d)", r"U\1", regex=True)
+    i = i[i["fecha"].isin(fechas)]
+    pos = {f: k for k, f in enumerate(fechas)}
+    unidades = sorted(i["unidad"].unique())
+    tipos = sorted(i["tipo_causa"].fillna("Otro").unique())
+    iu = {u: k for k, u in enumerate(unidades)}
+    it = {t: k for k, t in enumerate(tipos)}
+    filas = [[pos[r.fecha], iu[r.unidad], round(float(r.mw_indisponibles), 1),
+              it[r.tipo_causa if isinstance(r.tipo_causa, str) else "Otro"]]
+             for r in i.itertuples()]
+    return {"u": unidades, "t": tipos, "r": filas}
 
 
 def cargar_departamentos():
@@ -160,6 +211,7 @@ def construir_datos():
             "ln": lineas, "se": normalizar_se(r["subestaciones"]),
             "zo": normalizar_zona(r["zona"]),
             "se_cods": resolver(r["texto"]),
+            "cf": causas_fisicas(r["texto"]),
             "tx": re.sub(r"\s+", " ", str(r["texto"]))[:600],
         })
 
@@ -169,6 +221,9 @@ def construir_datos():
                       if (ap["tipo_evento"] == t).any()],
             "circuitos": circuitos,
             "deptos": cargar_departamentos(),
+            "red": cargar_red(),
+            "ind": cargar_indisponibilidades(x, [di["f"] for di in dias]),
+            "causas_fisicas": [n for n, _ in CAUSAS_FISICAS],
             "cens": {"cree": CENS_CREE, "crie": CENS_CRIE,
                      "escalones": [[t * 100, v] for t, v in CRIE_ESCALONES],
                      "url_cree": FUENTE_CREE, "url_crie": FUENTE_CRIE},
@@ -314,6 +369,10 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .aviso-filtro button{font:inherit; font-size:12px; border:0; background:none;
   color:var(--s1); cursor:pointer; text-decoration:underline; padding:0}
 .oculto{display:none}
+.fila-chips .etq.sep{margin-left:10px}
+.lienzo .tramo{cursor:pointer}
+.lienzo .tramo:hover{stroke-opacity:1}
+.calor-celda{stroke:var(--panel); stroke-width:1.5}
 
 /* ---------- tablas ---------- */
 .scroll-x{overflow-x:auto}
@@ -382,11 +441,26 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   </div>
   <div class="campo crece"><label for="buscar">Buscar</label>
     <input type="search" id="buscar" placeholder="L442, Danli, transformador..."></div>
-  <div class="campo"><label>&nbsp;</label><button class="btn" id="limpiar">Limpiar filtros</button></div>
+  <div class="campo"><label>&nbsp;</label><div class="presets">
+    <button class="btn" id="limpiar">Limpiar filtros</button>
+    <button class="btn" id="copiar">Copiar enlace</button></div></div>
 </div>
 
 <div class="fila-chips" id="chips-tipo"><span class="etq">Causa</span></div>
 <div class="fila-chips" id="chips-zona"><span class="etq">Zona</span></div>
+<div class="fila-chips" id="chips-mas"><span class="etq">Tensión</span>
+  <button class="chip" data-kv="69" aria-pressed="false">69 kV</button>
+  <button class="chip" data-kv="138" aria-pressed="false">138 kV</button>
+  <button class="chip" data-kv="230" aria-pressed="false">230 kV</button>
+  <span class="etq sep">Duración</span>
+  <button class="chip" data-dur="1" aria-pressed="false">Más de 1 h</button>
+  <button class="chip" data-dur="4" aria-pressed="false">Más de 4 h</button>
+  <span class="etq sep">Días</span>
+  <button class="chip" data-sem="lab" aria-pressed="false">Entre semana</button>
+  <button class="chip" data-sem="fin" aria-pressed="false">Fin de semana</button>
+  <button class="chip" data-def="1" aria-pressed="false">Con déficit de generación</button>
+</div>
+<div class="fila-chips" id="chips-cf"><span class="etq">Causa física</span></div>
 
 <section class="alerta">
   <span class="marca">Causa dominante</span>
@@ -422,6 +496,52 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
     <p class="pista" id="pie-mapa"></p>
   </article>
 
+  <article class="panel ancho">
+    <header>
+      <h2>Red de transmisión: dónde falla</h2>
+      <span class="pista">Clic en una línea para filtrar el tablero por ella</span>
+    </header>
+    <div class="leyenda" id="leyenda-red"></div>
+    <div class="lienzo" id="ch-red"></div>
+    <p class="pista" id="pie-red"></p>
+  </article>
+
+  <article class="panel">
+    <header><h2>Cuándo empiezan los eventos</h2><span class="pista">Hora de inicio por día de la semana</span></header>
+    <div class="lienzo" id="ch-calor"></div>
+    <p class="pista" id="pie-calor"></p>
+  </article>
+
+  <article class="panel">
+    <header><h2>Cuánto tarda en volver la luz</h2><span class="pista">Mediana de horas por evento</span></header>
+    <div class="presets" role="group" aria-label="Agrupar por">
+      <button class="btn" data-rest="zo" aria-pressed="true">Por zona</button>
+      <button class="btn" data-rest="tp" aria-pressed="false">Por tipo</button>
+    </div>
+    <div class="lienzo" id="ch-rest"></div>
+    <p class="pista" id="pie-rest"></p>
+  </article>
+
+  <article class="panel ancho">
+    <header>
+      <h2>Generación fuera de servicio y déficit</h2>
+      <span class="pista">MW indisponibles promedio (línea) y ENS por déficit de generación (barras)</span>
+    </header>
+    <div class="leyenda" id="leyenda-gen"></div>
+    <div class="lienzo" id="ch-gen"></div>
+  </article>
+
+  <article class="panel">
+    <header><h2>Unidades más tiempo fuera</h2><span class="pista">MW promedio indisponibles en el rango · Top 10</span></header>
+    <div class="lienzo" id="ch-unid"></div>
+  </article>
+
+  <article class="panel">
+    <header><h2>Causas físicas que menciona el CND</h2><span class="pista" id="n-cf"></span></header>
+    <div class="lienzo" id="ch-cf"></div>
+    <p class="pista">Solo cuentan los eventos cuyo texto nombra la causa. La mayoría no la dice.</p>
+  </article>
+
   <article class="panel">
     <header><h2>Eventos por tipo</h2><span class="pista" id="n-tipos"></span></header>
     <div class="leyenda" id="leyenda-fam"></div>
@@ -446,7 +566,14 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
 </section>
 
 <section class="panel">
-  <header><h2>Detalle de eventos</h2><span class="pista" id="conteo-tabla"></span></header>
+  <header><h2>Líneas crónicas</h2><span class="pista">Las que más se repiten en el rango y cada cuánto fallan</span></header>
+  <div class="scroll-x"><table id="tabla-cronicas"></table></div>
+</section>
+
+<section class="panel">
+  <header><h2>Detalle de eventos</h2>
+    <div class="presets"><span class="pista" id="conteo-tabla" style="align-self:center"></span>
+    <button class="btn" id="csv">Descargar CSV</button></div></header>
   <div class="scroll-x"><table id="tabla"></table></div>
 </section>
 
@@ -499,15 +626,23 @@ const FAMILIAS = [
 const familia = t => FAMILIAS.find(f => f.test(t));
 
 /* ---------- estado ---------- */
-const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:"", tam:"n"};
+const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:"", tam:"n",
+            kv:new Set(), dur:0, sem:"", def:false, cf:new Set(), rest:"zo"};
+const DIA_SEM = f => new Date(f+"T00:00:00").getDay();   // 0 = domingo
+const finde = f => { const d = DIA_SEM(f); return d===0 || d===6; };
+const DEFICIT = new Set(D.dias.filter(d => (d.g||0) > 0).map(d => d.f));
+const diaOk = f => (!st.sem || (st.sem==="fin") === finde(f)) && (!st.def || DEFICIT.has(f));
 const CENS = D.cens;
 const usdM = mwh => "USD " + nf(mwh*CENS.cree/1e6, 1) + " M";
 const ZONAS = [...new Set(D.eventos.map(e=>e.zo).filter(Boolean))].sort();
 
-const dias = () => D.dias.filter(d => d.f>=st.desde && d.f<=st.hasta);
+const dias = () => D.dias.filter(d => d.f>=st.desde && d.f<=st.hasta && diaOk(d.f));
 function eventos(){
   return D.eventos.filter(e =>
-    e.f>=st.desde && e.f<=st.hasta &&
+    e.f>=st.desde && e.f<=st.hasta && diaOk(e.f) &&
+    (st.kv.size===0 || (e.kv && st.kv.has(String(e.kv)))) &&
+    (!st.dur || (e.h!=null && e.h >= st.dur)) &&
+    (st.cf.size===0 || (e.cf||[]).some(c => st.cf.has(c))) &&
     (st.tipos.size===0 || st.tipos.has(e.tp)) &&
     (st.zonas.size===0 || (e.zo && st.zonas.has(e.zo))) &&
     (st.ses.size===0 || (e.se_cods||[]).some(c => st.ses.has(c))) &&
@@ -750,7 +885,7 @@ function barrasH(cont, items, altoFila, colorFijo){
     const r = Math.min(4, bw);
     s += `<text x="${anchoEt}" y="${yy+bh-3}" text-anchor="end" font-size="12" fill="${ink2}">${esc(it.etiqueta)}</text>`;
     s += `<path d="M${xIni} ${yy} H${xIni+bw-r} a${r} ${r} 0 0 1 ${r} ${r} V${yy+bh-r} a${r} ${r} 0 0 1 -${r} ${r} H${xIni} Z" fill="${c}"/>`;
-    s += `<text x="${w-4}" y="${yy+bh-3}" text-anchor="end" font-size="12" fill="${ink}" font-family="IBM Plex Mono, monospace">${nf(it.valor)}</text>`;
+    s += `<text x="${w-4}" y="${yy+bh-3}" text-anchor="end" font-size="12" fill="${ink}" font-family="IBM Plex Mono, monospace">${nf(it.valor, it.dec||0)}${it.suf||""}</text>`;
     s += `<rect class="zona" x="0" y="${yy-4}" width="${w}" height="${altoFila}" fill="transparent" data-i="${i}"/>`;
   });
   s += `</svg>`;
@@ -846,6 +981,240 @@ function conteo(lista, llave){
 }
 
 /* ---------- render ---------- */
+/* ---------- proyeccion comun para los mapas ---------- */
+function proyectar(w, h){
+  const DEP = D.deptos || [];
+  let laMin=90, laMax=-90, loMin=180, loMax=-180;
+  DEP.forEach(d => d.r.forEach(r => r.forEach(([lo,la]) => {
+    laMin=Math.min(laMin,la); laMax=Math.max(laMax,la); loMin=Math.min(loMin,lo); loMax=Math.max(loMax,lo); })));
+  laMin-=0.04; laMax+=0.04; loMin-=0.04; loMax+=0.04;
+  const k = Math.cos((laMin+laMax)/2 * Math.PI/180);
+  const escala = Math.min((w-16)/((loMax-loMin)*k), (h-16)/(laMax-laMin));
+  const dx = (w - (loMax-loMin)*k*escala)/2, dy = (h - (laMax-laMin)*escala)/2;
+  const X = lo => dx + (lo-loMin)*k*escala, Y = la => dy + (laMax-la)*escala;
+  let base = "";
+  DEP.forEach(d => {
+    const path = d.r.map(r => "M" + r.map(([lo,la]) => X(lo).toFixed(1)+","+Y(la).toFixed(1)).join("L") + "Z").join("");
+    base += `<path class="depto" d="${path}"><title>${esc(d.n)}</title></path>`;
+  });
+  return {X, Y, base};
+}
+
+/* ---------- mapa de la red de transmision ---------- */
+function mapaRed(cont, ev){
+  const R = D.red || {subestaciones:{}, lineas:[]};
+  if(!R.lineas.length || !(D.deptos||[]).length){ cont.innerHTML = '<p class="vacio">Falta Referencias/red_transmision.json.</p>'; return; }
+  const w = Math.max(320, cont.clientWidth || 900);
+  const h = Math.max(260, Math.min(600, w * 0.56));
+  const {X, Y, base} = proyectar(w, h);
+  const cuenta = {};
+  ev.forEach(e => (e.ln||[]).forEach(l => {
+    const a = cuenta[l] || (cuenta[l] = {n:0, mw:0, h:0});
+    a.n++; a.mw += e.mw||0; a.h += e.h||0;
+  }));
+  const maxN = Math.max(1, ...Object.values(cuenta).map(a => a.n));
+  const gris = tinta("--ink-3"), rojo = tinta("--s2"), panel = tinta("--panel");
+  const ancho = kv => kv >= 230 ? 2.2 : kv >= 138 ? 1.6 : 1.1;
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Red de transmision">` + base;
+  const orden = R.lineas.slice().sort((a,b) => ((cuenta[a[0]]||{}).n||0) - ((cuenta[b[0]]||{}).n||0));
+  orden.forEach(([lid, a, b, km, kv], i) => {
+    const pa = R.subestaciones[a], pb = R.subestaciones[b];
+    const c = cuenta[lid], sel = st.q && pelar(lid) === st.q;
+    const color = c ? rojo : gris;
+    const sw = c ? ancho(kv) + 5*Math.sqrt(c.n/maxN) : ancho(kv);
+    const op = c ? 0.55 + 0.45*(c.n/maxN) : 0.45;
+    s += `<line class="tramo" data-l="${lid}" data-a="${a}" data-b="${b}" data-kv="${kv}" data-km="${km}"`
+       + ` x1="${X(pa[2]).toFixed(1)}" y1="${Y(pa[1]).toFixed(1)}" x2="${X(pb[2]).toFixed(1)}" y2="${Y(pb[1]).toFixed(1)}"`
+       + ` stroke="${color}" stroke-width="${sw.toFixed(1)}" stroke-opacity="${sel?1:op.toFixed(2)}" stroke-linecap="round"`
+       + (kv < 138 ? ` stroke-dasharray="${c?"":"3 3"}"` : "") + `/>`;
+  });
+  Object.entries(R.subestaciones).forEach(([cd, [nom, la, lo]]) => {
+    s += `<circle cx="${X(lo).toFixed(1)}" cy="${Y(la).toFixed(1)}" r="2.4" fill="${panel}" stroke="${tinta("--ink-2")}" stroke-width="1"><title>${esc(nom)}</title></circle>`;
+  });
+  // nombres de las lineas que mas fallan
+  const top = Object.entries(cuenta).filter(([l]) => R.lineas.some(t => t[0]===l))
+    .sort((a,b) => b[1].n - a[1].n).slice(0, w < 640 ? 4 : 7);
+  const puestas = [];
+  top.forEach(([l, a]) => {
+    const t = R.lineas.find(x => x[0]===l), pa = R.subestaciones[t[1]], pb = R.subestaciones[t[2]];
+    const x = (X(pa[2])+X(pb[2]))/2 + 6, y = (Y(pa[1])+Y(pb[1]))/2 - 6, txt = `${l} · ${a.n}`;
+    if(puestas.some(q => Math.abs(q.x-x) < 60 && Math.abs(q.y-y) < 14)) return;
+    puestas.push({x, y});
+    s += `<text class="etq-se" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="11.5" font-weight="700" fill="${tinta("--ink")}">${esc(txt)}</text>`;
+  });
+  s += `</svg>`;
+  pintar(cont, s, [[".tramo", el => {
+    const c = cuenta[el.dataset.l], S = R.subestaciones;
+    let html = `<b>${esc(el.dataset.l)}</b> · ${el.dataset.kv} kV<div class="r"><span>${esc(S[el.dataset.a][0])} – ${esc(S[el.dataset.b][0])}</span><span>${nf(+el.dataset.km,1)} km</span></div>`;
+    html += `<div class="r"><span>Fallas en el rango</span><span>${nf(c?c.n:0)}</span></div>`;
+    if(c && c.mw) html += `<div class="r"><span>MW de carga</span><span>${nf(c.mw,1)}</span></div>`;
+    if(c && c.h) html += `<div class="r"><span>Horas</span><span>${nf(c.h,1)}</span></div>`;
+    return html;
+  }]]);
+  cont.querySelectorAll(".tramo").forEach(el => el.addEventListener("click", () => {
+    const l = el.dataset.l;
+    st.q = st.q === pelar(l) ? "" : pelar(l);
+    $("#buscar").value = st.q ? l : "";
+    ocultarTip(); render();
+  }));
+  $("#leyenda-red").innerHTML = `<span><i style="background:${rojo}"></i>Con fallas en el rango (más gruesa, más fallas)</span>`
+    + `<span><i style="background:${gris}"></i>Sin fallas reportadas</span><span>Punteada: 69 kV</span>`;
+  const conLinea = ev.filter(e => (e.ln||[]).length).length;
+  const fuera = Object.keys(cuenta).filter(l => !R.lineas.some(t => t[0]===l));
+  $("#pie-red").textContent = `Líneas existentes según el Anexo del PERT 2026-2035 (ENEE), dibujadas rectas entre `
+    + `subestaciones ubicadas a nivel de localidad: es un esquema, no el trazado real. `
+    + `${nf(conLinea)} de ${nf(ev.length)} eventos del período nombran una línea`
+    + (fuera.length ? `; ${fuera.length} de las líneas nombradas no están en el mapa (${fuera.slice(0,6).join(", ")}${fuera.length>6?"…":""}).` : ".");
+}
+
+/* ---------- mapa de calor: hora x dia ---------- */
+const DIAS_CORTOS = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+function calor(cont, ev){
+  const m = Array.from({length:7}, () => Array(24).fill(0));
+  let n = 0;
+  ev.forEach(e => {
+    if(!e.hi) return;
+    const hh = parseInt(e.hi.split(":")[0], 10);
+    if(isNaN(hh) || hh < 0 || hh > 23) return;
+    m[DIA_SEM(e.f)][hh]++; n++;
+  });
+  if(!n){ cont.innerHTML = '<p class="vacio">Sin eventos con hora en el rango.</p>'; return; }
+  const orden = [1,2,3,4,5,6,0];
+  const {w} = marco(cont, 0);
+  const pL = 34, pT = 6, pB = 22, cw = (w - pL - 4)/24, ch = Math.min(26, Math.max(16, cw*1.1));
+  const h = pT + 7*ch + pB;
+  const max = Math.max(...m.flat(), 1), base = tinta("--s2"), vacio = tinta("--panel-2"), ink3 = tinta("--ink-3");
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Eventos por hora y dia">`;
+  orden.forEach((d, fi) => {
+    s += `<text x="${pL-6}" y="${pT+fi*ch+ch/2+4}" text-anchor="end" font-size="10.5" fill="${ink3}">${DIAS_CORTOS[d]}</text>`;
+    for(let hh=0; hh<24; hh++){
+      const v = m[d][hh];
+      s += `<rect class="calor-celda" data-d="${d}" data-h="${hh}" x="${(pL+hh*cw).toFixed(1)}" y="${(pT+fi*ch).toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="2"`
+         + ` fill="${v ? base : vacio}" fill-opacity="${v ? (0.15 + 0.85*v/max).toFixed(2) : 1}"/>`;
+    }
+  });
+  [0,6,12,18,23].forEach(hh => s += `<text x="${(pL+hh*cw+cw/2).toFixed(1)}" y="${h-6}" text-anchor="middle" font-size="10" fill="${ink3}" font-family="IBM Plex Mono, monospace">${hh}h</text>`);
+  s += `</svg>`;
+  pintar(cont, s, [[".calor-celda", el => {
+    const d = +el.dataset.d, hh = +el.dataset.h;
+    return `<b>${DIAS_CORTOS[d]} · ${hh}:00–${hh}:59</b><div class="r"><span>Eventos</span><span>${nf(m[d][hh])}</span></div>`;
+  }]]);
+  const porHora = Array(24).fill(0); m.forEach(f => f.forEach((v,hh) => porHora[hh]+=v));
+  const pico = porHora.indexOf(Math.max(...porHora));
+  const noche = porHora.slice(17,23).reduce((a,b)=>a+b,0);
+  $("#pie-calor").textContent = `${nf(n)} eventos con hora de inicio. La hora con más eventos es de ${pico}:00 a ${pico}:59; `
+    + `el ${nf(100*noche/n,0)}% empieza entre las 17:00 y las 22:59, la punta de la noche.`;
+}
+
+/* ---------- mediana ---------- */
+const mediana = a => { if(!a.length) return null; const b = a.slice().sort((x,y)=>x-y), k = b.length>>1;
+  return b.length % 2 ? b[k] : (b[k-1]+b[k])/2; };
+
+/* ---------- barras + linea (dos ejes) ---------- */
+function barrasLinea(cont, filas, modo){
+  if(!filas.length){ cont.innerHTML = '<p class="vacio">Sin datos en el rango.</p>'; return; }
+  const {w,h} = marco(cont, 270);
+  const pL=56, pR=52, pT=14, pB=36, ah=h-pT-pB, aw=w-pL-pR;
+  const banda = aw/filas.length, bw = Math.max(3, Math.min(36, banda*0.6));
+  const topeB = techo(Math.max(1, ...filas.map(f=>f.b))), topeL = techo(Math.max(1, ...filas.map(f=>f.l||0)));
+  const yB = v => pT + ah - (v/topeB)*ah, yL = v => pT + ah - (v/topeL)*ah;
+  const linea = tinta("--line"), ink3 = tinta("--ink-3"), cB = tinta("--s3"), cL = tinta("--s2");
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Generacion fuera y deficit">`;
+  for(let i=0;i<=4;i++){
+    const yy = pT + ah - ah*i/4;
+    s += `<line x1="${pL}" y1="${yy}" x2="${w-pR}" y2="${yy}" stroke="${linea}"/>`;
+    s += `<text x="${pL-8}" y="${yy+4}" text-anchor="end" font-size="10.5" fill="${cB}" font-family="IBM Plex Mono, monospace">${nf(topeB*i/4)}</text>`;
+    s += `<text x="${w-pR+8}" y="${yy+4}" font-size="10.5" fill="${cL}" font-family="IBM Plex Mono, monospace">${nf(topeL*i/4)}</text>`;
+  }
+  filas.forEach((f,i) => {
+    const x = pL + banda*i + (banda-bw)/2;
+    if(f.b > 0) s += `<rect x="${x.toFixed(1)}" y="${yB(f.b).toFixed(1)}" width="${bw.toFixed(1)}" height="${(pT+ah-yB(f.b)).toFixed(1)}" fill="${cB}" rx="2"/>`;
+  });
+  const pts = filas.map((f,i) => [pL + banda*i + banda/2, yL(f.l||0)]);
+  s += `<path d="${pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ")}" fill="none" stroke="${cL}" stroke-width="2.2" stroke-linejoin="round"/>`;
+  const paso = Math.ceil(filas.length/Math.max(3, Math.floor(aw/72)));
+  filas.forEach((f,i) => { if(i % paso === 0)
+    s += `<text x="${(pL+banda*i+banda/2).toFixed(1)}" y="${h-12}" text-anchor="middle" font-size="10.5" fill="${ink3}" font-family="IBM Plex Mono, monospace">${esc(etiquetaBucket(f.k,modo))}</text>`; });
+  filas.forEach((f,i) => s += `<rect class="zona" x="${(pL+banda*i).toFixed(1)}" y="${pT}" width="${banda.toFixed(1)}" height="${ah}" fill="transparent" data-i="${i}"/>`);
+  s += `</svg>`;
+  pintar(cont, s, [[".zona", el => { const f = filas[+el.dataset.i];
+    return `<b>${esc(etiquetaBucket(f.k,modo))}</b><div class="r"><span>MW indisponibles (prom.)</span><span>${nf(f.l||0)}</span></div>`
+      + `<div class="r"><span>ENS por déficit de generación</span><span>${nf(f.b)} MWh</span></div>`; }]]);
+}
+
+/* ---------- indisponibilidades por dia ---------- */
+const IND_DIA = (() => {
+  const tot = Array(D.dias.length).fill(0);
+  (D.ind.r||[]).forEach(([d,,mw]) => tot[d] += mw);
+  const m = {}; D.dias.forEach((d,i) => m[d.f] = tot[i]); return m;
+})();
+const IDX_DIA = (() => { const m = {}; D.dias.forEach((d,i) => m[d.f] = i); return m; })();
+
+/* ---------- lineas cronicas ---------- */
+function cronicas(ev){
+  const R = D.red || {subestaciones:{}, lineas:[]}, info = {};
+  R.lineas.forEach(([l,a,b,km,kv]) => { const x = info[l] || (info[l] = {kv, km:0, tramos:[]});
+    x.km += km; x.tramos.push((R.subestaciones[a]||[a])[0] + " – " + (R.subestaciones[b]||[b])[0]); });
+  const por = {};
+  ev.forEach(e => (e.ln||[]).forEach(l => { const a = por[l] || (por[l] = {f:[], mw:0, h:0}); a.f.push(e.f); a.mw += e.mw||0; a.h += e.h||0; }));
+  const filas = Object.entries(por).map(([l,a]) => {
+    const f = [...new Set(a.f)].sort(), n = a.f.length;
+    const dias = f.length > 1 ? (new Date(f[f.length-1]) - new Date(f[0]))/864e5/(f.length-1) : null;
+    return {l, n, dias, ult:f[f.length-1], mw:a.mw, h:a.h, i:info[l]};
+  }).filter(x => x.n >= 2).sort((a,b) => b.n - a.n || (a.dias||1e9) - (b.dias||1e9)).slice(0, 15);
+  $("#tabla-cronicas").innerHTML = filas.length ? `<thead><tr><th>Línea</th><th class="num">kV</th><th>Tramo</th>
+    <th class="num">Fallas</th><th class="num">Cada cuántos días</th><th>Última</th><th class="num">MW de carga</th><th class="num">Horas</th></tr></thead><tbody>`
+    + filas.map(x => `<tr><td class="cod">${esc(x.l)}</td><td class="num">${x.i ? x.i.kv : "—"}</td>
+      <td>${x.i ? esc(x.i.tramos.join("; ")) : "—"}</td><td class="num">${nf(x.n)}</td>
+      <td class="num">${x.dias==null ? "—" : nf(x.dias,0)}</td><td class="cod">${fechaCorta(x.ult)}</td>
+      <td class="num">${nf(x.mw,1)}</td><td class="num">${nf(x.h,1)}</td></tr>`).join("") + `</tbody>`
+    : `<tbody><tr><td class="vacio">Ninguna línea falló dos veces en el rango.</td></tr></tbody>`;
+}
+
+/* ---------- enlace con filtros ---------- */
+function aHash(){
+  const p = new URLSearchParams();
+  if(st.desde !== PRIMERA) p.set("desde", st.desde);
+  if(st.hasta !== ULTIMA) p.set("hasta", st.hasta);
+  [["tipo",st.tipos],["zona",st.zonas],["se",st.ses],["kv",st.kv],["cf",st.cf]].forEach(([k,v]) => { if(v.size) p.set(k, [...v].join("|")); });
+  if(st.q) p.set("q", $("#buscar").value.trim());
+  if(st.dur) p.set("dur", st.dur);
+  if(st.sem) p.set("sem", st.sem);
+  if(st.def) p.set("def", "1");
+  if(st.tam !== "n") p.set("tam", st.tam);
+  const h = p.toString();
+  history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
+}
+function deHash(){
+  const p = new URLSearchParams(location.hash.slice(1));
+  const lista = k => (p.get(k)||"").split("|").filter(Boolean);
+  lista("tipo").forEach(v => st.tipos.add(v)); lista("zona").forEach(v => st.zonas.add(v));
+  lista("se").forEach(v => st.ses.add(v)); lista("kv").forEach(v => st.kv.add(v)); lista("cf").forEach(v => st.cf.add(v));
+  if(p.get("q")){ $("#buscar").value = p.get("q"); st.q = pelar(p.get("q")); }
+  st.dur = +(p.get("dur")||0); st.sem = p.get("sem")||""; st.def = p.get("def")==="1";
+  if(p.get("tam")) st.tam = p.get("tam");
+  const marcar = (sel, ok) => document.querySelectorAll(sel).forEach(b => b.setAttribute("aria-pressed", String(ok(b))));
+  marcar("[data-tipo]", b => st.tipos.has(b.dataset.tipo)); marcar("[data-zona]", b => st.zonas.has(b.dataset.zona));
+  marcar("[data-kv]", b => st.kv.has(b.dataset.kv)); marcar("[data-cf]", b => st.cf.has(b.dataset.cf));
+  marcar("[data-dur]", b => +b.dataset.dur === st.dur); marcar("[data-sem]", b => b.dataset.sem === st.sem);
+  marcar("[data-def]", () => st.def); marcar("[data-tam]", b => b.dataset.tam === st.tam);
+  const d = p.get("desde") || PRIMERA, h = p.get("hasta") || ULTIMA;
+  if(p.get("desde") || p.get("hasta")) document.querySelectorAll("[data-preset]").forEach(o => o.setAttribute("aria-pressed","false"));
+  fijarRango(d < PRIMERA ? PRIMERA : d, h > ULTIMA ? ULTIMA : h);
+}
+
+/* ---------- CSV de los eventos filtrados ---------- */
+function descargarCSV(){
+  const ev = eventos().slice().sort((a,b)=> a.f<b.f?-1:1);
+  const col = ["fecha","causa","hora_inicio","hora_fin","horas","mw","mwh","tension_kv","lineas","subestacion","zona","causa_fisica","descripcion"];
+  const q = v => { const t = v==null ? "" : String(v); return /[",\n;]/.test(t) ? '"' + t.replace(/"/g,'""') + '"' : t; };
+  const filas = ev.map(e => [e.f, e.tp, e.hi, e.hf, e.h, e.mw, e.mwh, e.kv, (e.ln||[]).join(" "), e.se, e.zo, (e.cf||[]).join(" | "), e.tx].map(q).join(","));
+  const blob = new Blob(["\ufeff" + col.join(",") + "\n" + filas.join("\n")], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `apagones_${st.desde}_${st.hasta}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function render(){
   const ds = dias(), ev = eventos(), modo = modoDe(ds.length);
   const buckets = porBucket(ds, modo);
@@ -911,6 +1280,54 @@ function render(){
   /* mapa */
   mapa($("#ch-mapa"), ev);
 
+  /* red de transmision */
+  mapaRed($("#ch-red"), ev);
+
+  /* mapa de calor */
+  calor($("#ch-calor"), ev);
+
+  /* tiempo de restablecimiento */
+  const grupos = {};
+  ev.forEach(e => { if(e.h==null || e.h<=0) return; const k = st.rest==="zo" ? e.zo : e.tp; if(!k) return; (grupos[k] = grupos[k]||[]).push(e.h); });
+  const rest = Object.entries(grupos).filter(([,v]) => v.length >= 3)
+    .map(([k,v]) => ({etiqueta:k, valor:+mediana(v).toFixed(2), n:v.length, max:Math.max(...v)}))
+    .sort((a,b) => b.valor - a.valor);
+  barrasH($("#ch-rest"), rest.map(r => ({etiqueta:r.etiqueta, valor:r.valor, dec:1, suf:" h", color: st.rest==="tp" ? familia(r.etiqueta).color : "--s1",
+    detalle:`<div class="r"><span>Mediana</span><span>${nf(r.valor,1)} h</span></div><div class="r"><span>Eventos con duración</span><span>${nf(r.n)}</span></div><div class="r"><span>Más largo</span><span>${nf(r.max,1)} h</span></div>`})), 26);
+  const conH = ev.filter(e => e.h!=null && e.h>0).length;
+  $("#pie-rest").textContent = `Con ${nf(conH)} de ${nf(ev.length)} eventos que traen hora de inicio y de fin. Grupos con al menos 3 eventos.`;
+
+  /* generacion fuera de servicio */
+  const gen = new Map();
+  ds.forEach(d => { const k = clave(d.f, modo); const a = gen.get(k) || {k, b:0, mw:0, n:0};
+    a.b += d.g||0; a.mw += IND_DIA[d.f]||0; a.n++; gen.set(k, a); });
+  const filasGen = [...gen.values()].sort((x,y)=>x.k<y.k?-1:1).map(a => ({k:a.k, b:a.b, l:a.n ? a.mw/a.n : 0}));
+  $("#leyenda-gen").innerHTML = `<span><i style="background:${tinta("--s2")}"></i>MW de generación indisponibles, promedio diario</span>`
+    + `<span><i style="background:${tinta("--s3")}"></i>ENS por déficit de generación (MWh)</span>`;
+  barrasLinea($("#ch-gen"), filasGen, modo);
+
+  /* unidades mas tiempo fuera */
+  const enRango = new Set(ds.map(d => IDX_DIA[d.f]));
+  const porU = {};
+  (D.ind.r||[]).forEach(([d,u,mw,t]) => { if(!enRango.has(d)) return;
+    const a = porU[u] || (porU[u] = {mw:0, dias:new Set(), t:{}}); a.mw += mw; a.dias.add(d); a.t[t] = (a.t[t]||0)+1; });
+  const topU = Object.entries(porU).map(([u,a]) => ({u:D.ind.u[+u], prom:a.mw/Math.max(1,ds.length), dias:a.dias.size,
+      tipo:D.ind.t[+Object.keys(a.t).sort((x,y)=>a.t[y]-a.t[x])[0]]}))
+    .sort((a,b) => b.prom - a.prom).slice(0,10);
+  barrasH($("#ch-unid"), topU.map(x => ({etiqueta:x.u, valor:Math.round(x.prom), detalle:
+    `<div class="r"><span>MW promedio fuera</span><span>${nf(x.prom,1)}</span></div><div class="r"><span>Días reportada fuera</span><span>${nf(x.dias)} de ${nf(ds.length)}</span></div><div class="r"><span>Causa más común</span><span>${esc(x.tipo)}</span></div>`})), 26, "--s2");
+
+  /* causas fisicas */
+  const porCf = {};
+  ev.forEach(e => (e.cf||[]).forEach(c => { const a = porCf[c] || (porCf[c] = {n:0, mw:0}); a.n++; a.mw += e.mw||0; }));
+  const conCf = ev.filter(e => (e.cf||[]).length).length;
+  $("#n-cf").textContent = `${nf(conCf)} de ${nf(ev.length)} eventos`;
+  barrasH($("#ch-cf"), Object.entries(porCf).sort((a,b)=>b[1].n-a[1].n).map(([k,a]) => ({etiqueta:k, valor:a.n,
+    detalle:`<div class="r"><span>Eventos</span><span>${nf(a.n)}</span></div><div class="r"><span>MW de carga</span><span>${nf(a.mw,1)}</span></div>`})), 26, "--s3");
+
+  /* lineas cronicas */
+  cronicas(ev);
+
   /* eventos por tipo */
   $("#leyenda-fam").innerHTML = FAMILIAS.map(f =>
     `<span><i style="background:${tinta(f.color)}"></i>${f.nombre}</span>`).join("");
@@ -933,6 +1350,8 @@ function render(){
     .map(o=>({etiqueta:o.k, valor:o.n, detalle:det(o)})), 26, "--s1");
   barrasH($("#ch-se"), conteo(ev, e=>e.se).slice(0,10)
     .map(o=>({etiqueta:o.k, valor:o.n, detalle:det(o)})), 26, "--s1");
+
+  aHash();
 
   /* tabla */
   const filas = ev.slice().sort((a,b)=> a.f<b.f?1:a.f>b.f?-1:0);
@@ -1008,12 +1427,41 @@ $("#buscar").addEventListener("input", e => {
 });
 $("#limpiar").addEventListener("click", () => {
   st.tipos.clear(); st.zonas.clear(); st.ses.clear(); st.q = "";
+  st.kv.clear(); st.cf.clear(); st.dur = 0; st.sem = ""; st.def = false;
   $("#buscar").value = "";
   document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed","false"));
   document.querySelectorAll("[data-preset]").forEach(o =>
     o.setAttribute("aria-pressed", String(o.dataset.preset==="todo")));
   fijarRango(PRIMERA, ULTIMA);
 });
+$("#chips-cf").insertAdjacentHTML("beforeend", (D.causas_fisicas||[]).map(c =>
+  `<button class="chip" data-cf="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join(""));
+document.querySelectorAll("[data-kv]").forEach(b => b.addEventListener("click", () => alternar(b, st.kv, b.dataset.kv)));
+document.querySelectorAll("[data-cf]").forEach(b => b.addEventListener("click", () => alternar(b, st.cf, b.dataset.cf)));
+function exclusivo(sel, campo, valor, btn){
+  const activo = btn.getAttribute("aria-pressed") === "true";
+  document.querySelectorAll(sel).forEach(o => o.setAttribute("aria-pressed","false"));
+  btn.setAttribute("aria-pressed", String(!activo));
+  st[campo] = activo ? (campo==="dur" ? 0 : "") : valor;
+  render();
+}
+document.querySelectorAll("[data-dur]").forEach(b => b.addEventListener("click", () => exclusivo("[data-dur]", "dur", +b.dataset.dur, b)));
+document.querySelectorAll("[data-sem]").forEach(b => b.addEventListener("click", () => exclusivo("[data-sem]", "sem", b.dataset.sem, b)));
+document.querySelectorAll("[data-def]").forEach(b => b.addEventListener("click", () => {
+  st.def = !st.def; b.setAttribute("aria-pressed", String(st.def)); render(); }));
+document.querySelectorAll("[data-rest]").forEach(b => b.addEventListener("click", () => {
+  st.rest = b.dataset.rest;
+  document.querySelectorAll("[data-rest]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
+$("#copiar").addEventListener("click", async e => {
+  aHash();
+  try { await navigator.clipboard.writeText(location.href); e.target.textContent = "Enlace copiado"; }
+  catch { prompt("Copiá este enlace:", location.href); }
+  setTimeout(() => e.target.textContent = "Copiar enlace", 1800);
+});
+$("#csv").addEventListener("click", descargarCSV);
+
 $("#alt-ens").addEventListener("click", e => {
   const tabla = $("#tb-ens"), graf = $("#ch-ens"), ley = $("#leyenda-ens");
   const verTabla = tabla.classList.contains("oculto");
@@ -1036,7 +1484,7 @@ new MutationObserver(render).observe(document.documentElement, {attributeFilter:
 
 $("#desde").min = $("#hasta").min = PRIMERA;
 $("#desde").max = $("#hasta").max = ULTIMA;
-fijarRango(PRIMERA, ULTIMA);
+deHash();
 </script>"""
 
 

@@ -88,7 +88,9 @@ debería decirlo.
 │   └── tablero_web.py              # xlsx -> tablero HTML + docs/index.html
 ├── Referencias/
 │   ├── circuitos.xlsx              # circuitos de distribución con coordenadas
-│   └── honduras_departamentos.json # contornos para el mapa (geoBoundaries/OSM, ODbL)
+│   ├── honduras_departamentos.json # contornos para el mapa (geoBoundaries/OSM, ODbL)
+│   ├── red_transmision.json        # lineas del PERT 2026-2035 y subestaciones ubicadas
+│   └── logo_potencia_blanco.png
 ├── PDFs/                           # informes descargados (no versionados)
 ├── Salidas/
 │   ├── ENS_CND.xlsx                # datos crudos extraídos
@@ -148,6 +150,26 @@ luz, no una pérdida contable de la ENEE. Los valores están en
 `Scripts/costo_ens.py`; en el Excel el precio es la celda `B6` de la hoja
 `Panel` y se puede cambiar. Los CSV traen `costo_ens_usd_cree` y
 `costo_ens_usd_crie`.
+
+## Qué muestra el tablero web
+
+- Energía no suministrada por causa, costo CRIE escalonado y CREE.
+- Mapa de incidentes por subestación (tamaño por eventos o por MW).
+- **Red de transmisión:** las 99 líneas existentes del Anexo Tabla 1 del PERT
+  2026-2035, dibujadas rectas entre subestaciones ubicadas a nivel de
+  localidad, más gruesas y rojas cuanto más fallan. Clic en una línea filtra
+  todo el tablero. Bijao, Merendón y Las Vegas se ubicaron por la longitud de
+  sus líneas; 17 tramos cortos o con nodos sin ubicar no se dibujan.
+- Mapa de calor de la hora de inicio de los eventos por día de la semana.
+- Tiempo de restablecimiento (mediana) por zona o por tipo.
+- Generación indisponible (página 3 del informe) contra la ENS por déficit de
+  generación, y las 10 unidades con más MW fuera en el rango.
+- Causas físicas que menciona el texto del CND (vegetación, incendio, lluvia,
+  daño en equipo, animal, vandalismo).
+- Líneas crónicas: fallas, cada cuántos días fallan y la última falla.
+- Filtros por fecha, causa, zona, tensión, duración, días entre semana o fin
+  de semana, días con déficit de generación y causa física. El enlace guarda
+  los filtros (botón **Copiar enlace**) y la tabla de eventos se descarga en CSV.
 
 ## Visibilidad
 
