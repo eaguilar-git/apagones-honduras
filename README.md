@@ -160,6 +160,10 @@ luz, no una pérdida contable de la ENEE. Los valores están en
   localidad, más gruesas y rojas cuanto más fallan. Clic en una línea filtra
   todo el tablero. Bijao, Merendón y Las Vegas se ubicaron por la longitud de
   sus líneas; 17 tramos cortos o con nodos sin ubicar no se dibujan.
+  27 subestaciones usan su punto exacto de OpenStreetMap y 34 tramos siguen su
+  trazado real de OSM (cuando el recorrido coincide con la longitud del PERT);
+  ver `tools/osm_subs.py` y `tools/osm_lineas.py`. Datos de OSM © colaboradores
+  de OpenStreetMap, ODbL.
 - Mapa de calor de la hora de inicio de los eventos por día de la semana.
 - Tiempo de restablecimiento (mediana) por zona o por tipo.
 - Generación indisponible (página 3 del informe) contra la ENS por déficit de

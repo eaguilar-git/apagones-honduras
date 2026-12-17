@@ -49,7 +49,8 @@ def cargar_red():
     if not RED.exists():
         return {"subestaciones": {}, "lineas": []}
     r = json.loads(RED.read_text(encoding="utf-8"))
-    return {"subestaciones": r["subestaciones"], "lineas": r["lineas"]}
+    return {"subestaciones": r["subestaciones"], "lineas": r["lineas"],
+            "rutas": r.get("rutas", {}), "osm": r.get("osm", [])}
 
 
 def cargar_indisponibilidades(x, fechas):
@@ -215,13 +216,21 @@ def construir_datos():
             "tx": re.sub(r"\s+", " ", str(r["texto"]))[:600],
         })
 
+    # donde OpenStreetMap tiene la subestacion mapeada con nombre, se usa ese
+    # punto en vez de la mediana de sus circuitos
+    red = cargar_red()
+    for cod in red["osm"]:
+        if cod in subestaciones and cod in red["subestaciones"]:
+            _, la, lo = red["subestaciones"][cod]
+            subestaciones[cod] = {**subestaciones[cod], "lat": la, "lon": lo, "osm": True}
+
     usados = {c for e in eventos for c in e["se_cods"]}
     return {"dias": dias, "eventos": eventos,
             "tipos": [BONITO[t] for t in TIPOS_APAGON
                       if (ap["tipo_evento"] == t).any()],
             "circuitos": circuitos,
             "deptos": cargar_departamentos(),
-            "red": cargar_red(),
+            "red": red,
             "ind": cargar_indisponibilidades(x, [di["f"] for di in dias]),
             "causas_fisicas": [n for n, _ in CAUSAS_FISICAS],
             "cens": {"cree": CENS_CREE, "crie": CENS_CRIE,
@@ -587,7 +596,8 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   día completo y no la hora, el escalonado tiende a quedarse corto en las horas pico.
   <b>CREE:</b> <a href="__URL_CREE__">USD __CREE__/MWh</a>, el valor regulatorio de
   Honduras. Ambos son el costo estimado para los usuarios, no una pérdida contable de la ENEE.</p>
-  Mapa base: departamentos de geoBoundaries / OpenStreetMap (ODbL).
+  Mapas: departamentos de geoBoundaries; subestaciones y trazados de líneas de OpenStreetMap
+  (© colaboradores de OpenStreetMap, ODbL) donde están mapeados; líneas del PERT 2026-2035 (ENEE).
   Fuente: informes diarios del Centro Nacional de Despacho (ENEE). La energia no
   suministrada y sus tres causas vienen de la tabla &laquo;Desconexiones y Carga No
   Suplida&raquo;; los eventos individuales, de la seccion &laquo;Observaciones&raquo; de cada
@@ -854,7 +864,8 @@ function mapa(cont, ev){
   $("#leyenda-mapa").innerHTML = FAMILIAS.map(f =>
     `<span><i style="background:${tinta(f.color)}"></i>${f.nombre}</span>`).join("");
   $("#pie-mapa").textContent =
-    `Los puntos grises son los ${nf(pts.length)} circuitos de distribución: ahí llega la red. `
+    `Los puntos grises son los ${nf(pts.length)} circuitos de distribución. Las subestaciones mapeadas en `
+    + `OpenStreetMap van en su punto exacto; las demás, en la mediana de sus circuitos. `
     + (st.tam === "mw" ? `El tamaño de cada círculo es la suma de MW de carga desconectada que reporta el CND. `
                          : `El tamaño de cada círculo es el número de eventos, no la energía perdida. `)
     + `${nf(ev.length - conUbic)} de ${nf(ev.length)} eventos del período no dicen dónde y no aparecen aquí.`;
@@ -1017,16 +1028,19 @@ function mapaRed(cont, ev){
   const ancho = kv => kv >= 230 ? 2.2 : kv >= 138 ? 1.6 : 1.1;
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Red de transmision">` + base;
   const orden = R.lineas.slice().sort((a,b) => ((cuenta[a[0]]||{}).n||0) - ((cuenta[b[0]]||{}).n||0));
+  const RUTAS = R.rutas || {};
   orden.forEach(([lid, a, b, km, kv], i) => {
     const pa = R.subestaciones[a], pb = R.subestaciones[b];
+    const ruta = RUTAS[lid+"|"+a+"|"+b];
     const c = cuenta[lid], sel = st.q && pelar(lid) === st.q;
     const color = c ? rojo : gris;
     const sw = c ? ancho(kv) + 5*Math.sqrt(c.n/maxN) : ancho(kv);
     const op = c ? 0.55 + 0.45*(c.n/maxN) : 0.45;
-    s += `<line class="tramo" data-l="${lid}" data-a="${a}" data-b="${b}" data-kv="${kv}" data-km="${km}"`
-       + ` x1="${X(pa[2]).toFixed(1)}" y1="${Y(pa[1]).toFixed(1)}" x2="${X(pb[2]).toFixed(1)}" y2="${Y(pb[1]).toFixed(1)}"`
-       + ` stroke="${color}" stroke-width="${sw.toFixed(1)}" stroke-opacity="${sel?1:op.toFixed(2)}" stroke-linecap="round"`
-       + (kv < 138 ? ` stroke-dasharray="${c?"":"3 3"}"` : "") + `/>`;
+    const d = ruta ? "M" + ruta.map(([la,lo]) => X(lo).toFixed(1)+" "+Y(la).toFixed(1)).join("L")
+                   : `M${X(pa[2]).toFixed(1)} ${Y(pa[1]).toFixed(1)}L${X(pb[2]).toFixed(1)} ${Y(pb[1]).toFixed(1)}`;
+    s += `<path class="tramo" data-l="${lid}" data-a="${a}" data-b="${b}" data-kv="${kv}" data-km="${km}" data-r="${ruta?1:0}" d="${d}" fill="none"`
+       + ` stroke="${color}" stroke-width="${sw.toFixed(1)}" stroke-opacity="${sel?1:op.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"`
+       + (kv < 138 && !c ? ` stroke-dasharray="3 3"` : "") + `/>`;
   });
   Object.entries(R.subestaciones).forEach(([cd, [nom, la, lo]]) => {
     s += `<circle cx="${X(lo).toFixed(1)}" cy="${Y(la).toFixed(1)}" r="2.4" fill="${panel}" stroke="${tinta("--ink-2")}" stroke-width="1"><title>${esc(nom)}</title></circle>`;
@@ -1047,6 +1061,7 @@ function mapaRed(cont, ev){
     const c = cuenta[el.dataset.l], S = R.subestaciones;
     let html = `<b>${esc(el.dataset.l)}</b> · ${el.dataset.kv} kV<div class="r"><span>${esc(S[el.dataset.a][0])} – ${esc(S[el.dataset.b][0])}</span><span>${nf(+el.dataset.km,1)} km</span></div>`;
     html += `<div class="r"><span>Fallas en el rango</span><span>${nf(c?c.n:0)}</span></div>`;
+    html += `<div class="r"><span>Trazado</span><span>${el.dataset.r==="1" ? "real (OSM)" : "recto"}</span></div>`;
     if(c && c.mw) html += `<div class="r"><span>MW de carga</span><span>${nf(c.mw,1)}</span></div>`;
     if(c && c.h) html += `<div class="r"><span>Horas</span><span>${nf(c.h,1)}</span></div>`;
     return html;
@@ -1061,8 +1076,10 @@ function mapaRed(cont, ev){
     + `<span><i style="background:${gris}"></i>Sin fallas reportadas</span><span>Punteada: 69 kV</span>`;
   const conLinea = ev.filter(e => (e.ln||[]).length).length;
   const fuera = Object.keys(cuenta).filter(l => !R.lineas.some(t => t[0]===l));
-  $("#pie-red").textContent = `Líneas existentes según el Anexo del PERT 2026-2035 (ENEE), dibujadas rectas entre `
-    + `subestaciones ubicadas a nivel de localidad: es un esquema, no el trazado real. `
+  const nRutas = R.lineas.filter(t => RUTAS[t[0]+"|"+t[1]+"|"+t[2]]).length;
+  $("#pie-red").textContent = `Líneas existentes según el Anexo del PERT 2026-2035 (ENEE). ${nRutas} de ${R.lineas.length} tramos `
+    + `siguen su trazado real de OpenStreetMap; los demás van rectos. ${(R.osm||[]).length} subestaciones están en su punto `
+    + `exacto de OpenStreetMap y el resto a nivel de localidad. `
     + `${nf(conLinea)} de ${nf(ev.length)} eventos del período nombran una línea`
     + (fuera.length ? `; ${fuera.length} de las líneas nombradas no están en el mapa (${fuera.slice(0,6).join(", ")}${fuera.length>6?"…":""}).` : ".");
 }
