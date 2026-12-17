@@ -1,0 +1,68 @@
+name: Actualizar apagones
+
+on:
+  schedule:
+    - cron: "0 14 * * *"   # 8:00 a. m. hora de Honduras (UTC-6)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: actualizar-apagones
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Bajar informes nuevos del CND
+        id: bajar
+        working-directory: Scripts
+        run: |
+          antes=$(sha1sum ../Salidas/descargados.csv | cut -d' ' -f1)
+          python descargar_informes_cnd.py
+          despues=$(sha1sum ../Salidas/descargados.csv | cut -d' ' -f1)
+          if [ "$antes" = "$despues" ]; then
+            echo "hay_nuevos=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "hay_nuevos=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Sin informes nuevos no se regenera nada: los Excel cambian de bytes en
+      # cada corrida aunque los datos sean iguales y llenarian el historial.
+      - name: Procesar y armar tableros
+        if: steps.bajar.outputs.hay_nuevos == 'true' || github.event_name == 'workflow_dispatch'
+        working-directory: Scripts
+        run: |
+          python extraer_ens_cnd.py
+          python exportar_csv.py
+          python ubicar_subestaciones.py
+          python tablero_apagones.py
+          python tablero_web.py
+
+      - name: Guardar los resultados
+        if: steps.bajar.outputs.hay_nuevos == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Salidas docs
+          if git diff --cached --quiet; then
+            echo "Sin informes nuevos."
+          else
+            git commit -m "Datos actualizados $(date -u +%Y-%m-%d)"
+            git push
+          fi

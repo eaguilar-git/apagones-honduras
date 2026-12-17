@@ -25,6 +25,7 @@ import itertools
 import re
 import sys
 import unicodedata
+import warnings
 from datetime import datetime
 from pathlib import Path
 
@@ -343,6 +344,76 @@ def valores_de_carga(texto: str):
     return mw, mwh, gen
 
 
+# En los informes la prosa va en minuscula y los nombres propios en mayuscula,
+# asi que la capitalizacion es la senal mas fiable para saber donde termina el
+# nombre de la subestacion y empieza la explicacion.
+_PAL = r"(?:[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ'’]*|[IVX]{1,4}\b|\d{1,2}\b)"
+_NEXO = r"(?:de|del|la|el|los|las)"
+_NOMBRE = _PAL + r"(?:\s+(?:" + _NEXO + r"\s+)?" + _PAL + r"){0,3}"
+_LISTA = _NOMBRE + r"(?:\s*(?:,|\sy\s|\se\s)\s*" + _NOMBRE + r")*"
+
+_NO_SON_NOMBRES = {
+    "criterios", "calidad", "seguridad", "desempeno", "transmision", "linea",
+    "lineas", "radial", "transformador", "circuito", "circuitos", "energizada",
+    "perdida", "apertura", "falla", "horas", "mw", "kv", "utcd", "enee", "eor",
+    "sin", "esta", "este", "operacion", "mencionadas", "afectadas", "sube",
+}
+
+_ALIAS_SE = {
+    "oja de agua": "Ojo de Agua", "zamoranol": "Zamorano",
+    "la entrada copan": "La Entrada", "la entrada a copan": "La Entrada",
+    "santa rosa de copan": "Santa Rosa", "chichayote": "Chinchayote",
+    "bonito orien": "Bonito Oriental", "bonito orienta": "Bonito Oriental",
+    "nispero": "El Níspero", "progreso": "El Progreso",
+}
+
+
+def _titulo_se(n: str) -> str:
+    """Title case que respeta numerales romanos y nexos en minuscula."""
+    fuera = []
+    for i, p in enumerate(n.split()):
+        if re.fullmatch(r"[IVXivx]{1,4}", p):
+            fuera.append(p.upper())
+        elif i and p.lower() in ("de", "del", "la", "el", "los", "las", "y"):
+            fuera.append(p.lower())
+        else:
+            fuera.append(p[:1].upper() + p[1:])
+    return " ".join(fuera)
+
+
+def subestaciones_de(texto: str) -> list:
+    """Subestaciones nombradas en un parrafo de Observaciones.
+
+    Devuelve una lista: un mismo evento suele nombrar varias, sea porque afecto
+    a un grupo ("subestaciones de Juticalpa, Catacamas y Terrero Blanco") o
+    porque la linea que fallo une dos ("L412, subestacion Morazan - subestacion
+    Yoro"). Los codigos de equipo (DAN T432, SUY T61) se descartan.
+    """
+    t = re.sub(r"\bS/E\s+", "subestación ", str(texto or ""), flags=re.I)
+    salida = []
+    for m in re.finditer(r"subestaci(?:ón|on|ones)\s+(?:de\s+)?", t, re.I):
+        lista = re.match(_LISTA, t[m.end():])
+        if not lista:
+            continue
+        for parte in re.split(r",|\sy\s|\se\s", lista.group(0)):
+            n = parte.strip(" .,;:-)(")
+            n = re.sub(r"\s*\b[A-Z]{2,4}\s*(?:T|UM)\s*\d{2,4}\b", "", n).strip()
+            if not n or len(n) < 3:
+                continue
+            if re.fullmatch(r"[A-Z]{1,4}\s*(?:T|UM)?\s*\d{1,4}", n):
+                continue
+            k = sin_tildes(n).lower()
+            if k in _NO_SON_NOMBRES:
+                continue
+            salida.append(_ALIAS_SE.get(k, _titulo_se(n)))
+    vistos, unicas = set(), []
+    for s in salida:
+        if sin_tildes(s).lower() not in vistos:
+            vistos.add(sin_tildes(s).lower())
+            unicas.append(s)
+    return unicas
+
+
 def clasificar_evento(p: str) -> str:
     t = sin_tildes(p).lower()
     if re.match(r"^\s*(no envi|no report|no entreg|no se recib|no se report)", t):
@@ -581,12 +652,30 @@ def main():
         return
 
     def unir(previo, nuevo_lista, llaves):
-        nuevo = pd.DataFrame(nuevo_lista)
-        df = pd.concat([previo, nuevo], ignore_index=True) if not previo.empty else nuevo
-        if df.empty:
-            return df
+        """Junta lo que ya estaba en el Excel con lo recien extraido.
+
+        Las fechas que vuelven de leer el Excel son Timestamp de pandas y las
+        que salen del nombre del PDF son datetime.date. Si se mezclan en una
+        misma columna, sort_values no puede compararlas, asi que se normalizan
+        las dos a date antes de ordenar.
+        """
+        partes = [d for d in (previo, pd.DataFrame(nuevo_lista))
+                  if d is not None and not d.empty]
+        if not partes:
+            return pd.DataFrame()
+        if len(partes) == 1:
+            df = partes[0]
+        else:
+            # pandas avisa que en el futuro cambiara como deduce dtypes cuando
+            # una columna viene toda vacia (pasa con eventos sin MW). El
+            # comportamiento actual es el que queremos, asi que se silencia.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", FutureWarning)
+                df = pd.concat(partes, ignore_index=True)
         if llaves:
             df = df.drop_duplicates(subset=llaves, keep="last")
+        if "fecha" in df.columns:
+            df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce").dt.date
         return df.sort_values("fecha").reset_index(drop=True)
 
     diario = unir(prev_diario, resumenes, ["archivo"])

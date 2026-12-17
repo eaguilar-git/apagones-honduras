@@ -17,6 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from extraer_ens_cnd import valores_de_carga
+from ubicar_subestaciones import indice_ubicaciones
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENTRADA = BASE_DIR / "Salidas" / "ENS_CND.xlsx"
@@ -118,6 +119,13 @@ def construir_datos():
 
     ev["fecha"] = pd.to_datetime(ev["fecha"])
     ap = ev[ev["tipo_evento"].isin(TIPOS_APAGON)].sort_values("fecha")
+
+    # ubicacion: codigos de subestacion por evento, y el mapa base
+    try:
+        circuitos, subestaciones, resolver = indice_ubicaciones(ev)
+    except Exception as exc:
+        print(f"AVISO: sin mapa ({exc}). Falta Referencias/circuitos.xlsx.")
+        circuitos, subestaciones, resolver = [], {}, lambda t: []
     eventos = []
     for _, r in ap.iterrows():
         lineas = (re.findall(r"L\d{3,4}", r["linea"])
@@ -133,12 +141,17 @@ def construir_datos():
             "kv": int(r["tension_kv"]) if pd.notna(r["tension_kv"]) else None,
             "ln": lineas, "se": normalizar_se(r["subestaciones"]),
             "zo": normalizar_zona(r["zona"]),
+            "se_cods": resolver(r["texto"]),
             "tx": re.sub(r"\s+", " ", str(r["texto"]))[:600],
         })
 
+    usados = {c for e in eventos for c in e["se_cods"]}
     return {"dias": dias, "eventos": eventos,
             "tipos": [BONITO[t] for t in TIPOS_APAGON
                       if (ap["tipo_evento"] == t).any()],
+            "circuitos": circuitos,
+            "subestaciones": {k: v for k, v in subestaciones.items()
+                              if k in usados},
             "actualizado": d["fecha"].max().strftime("%d/%m/%Y")}
 
 
@@ -254,6 +267,13 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .lienzo{width:100%; overflow:hidden}
 .lienzo svg{display:block; width:100%; height:auto}
 .vacio{color:var(--ink-3); font-size:13px; padding:26px 0; text-align:center}
+.lienzo .se{cursor:pointer}
+.lienzo .se:hover{stroke-width:2.5}
+.lienzo .se.apagada{opacity:.22}
+.aviso-filtro{display:flex; align-items:center; gap:10px; font-size:12.5px;
+  color:var(--ink-2); background:var(--panel-2); border-radius:8px; padding:7px 12px}
+.aviso-filtro button{font:inherit; font-size:12px; border:0; background:none;
+  color:var(--s1); cursor:pointer; text-decoration:underline; padding:0}
 .oculto{display:none}
 
 /* ---------- tablas ---------- */
@@ -335,6 +355,17 @@ CUERPO = r"""<div class="envoltura">
     <button class="btn" id="alt-ens" style="align-self:flex-start">Ver como tabla</button>
   </article>
 
+  <article class="panel ancho">
+    <header>
+      <h2>Dónde ocurren los incidentes</h2>
+      <span class="pista">Clic en un punto para filtrar todo el tablero</span>
+    </header>
+    <div class="leyenda" id="leyenda-mapa"></div>
+    <div id="aviso-mapa"></div>
+    <div class="lienzo" id="ch-mapa"></div>
+    <p class="pista" id="pie-mapa"></p>
+  </article>
+
   <article class="panel">
     <header><h2>Eventos por tipo</h2><span class="pista" id="n-tipos"></span></header>
     <div class="leyenda" id="leyenda-fam"></div>
@@ -402,7 +433,7 @@ const FAMILIAS = [
 const familia = t => FAMILIAS.find(f => f.test(t));
 
 /* ---------- estado ---------- */
-const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), q:""};
+const st = {desde:null, hasta:null, tipos:new Set(), zonas:new Set(), ses:new Set(), q:""};
 const ZONAS = [...new Set(D.eventos.map(e=>e.zo).filter(Boolean))].sort();
 
 const dias = () => D.dias.filter(d => d.f>=st.desde && d.f<=st.hasta);
@@ -411,6 +442,7 @@ function eventos(){
     e.f>=st.desde && e.f<=st.hasta &&
     (st.tipos.size===0 || st.tipos.has(e.tp)) &&
     (st.zonas.size===0 || (e.zo && st.zonas.has(e.zo))) &&
+    (st.ses.size===0 || (e.se_cods||[]).some(c => st.ses.has(c))) &&
     (!st.q || pelar(e.tx+" "+e.tp+" "+(e.se||"")+" "+(e.zo||"")+" "+e.ln.join(" ")).includes(st.q)));
 }
 
@@ -499,6 +531,93 @@ function apiladas(cont, filas, series, modo){
     });
     return html + `<div class="r"><span><b>Total MWh</b></span><span><b>${nf(f.total)}</b></span></div>`;
   }]]);
+}
+
+/* ---------- mapa ---------- */
+function mapa(cont, ev){
+  const pts = D.circuitos || [], SE = D.subestaciones || {};
+  if(!pts.length){ cont.innerHTML = '<p class="vacio">Falta Referencias/circuitos.xlsx.</p>'; return; }
+  const w = Math.max(320, cont.clientWidth || 900);
+  const h = Math.max(300, Math.min(540, w * 0.60));
+
+  // caja que encierra la red, con un respiro
+  let laMin=90, laMax=-90, loMin=180, loMax=-180;
+  pts.forEach(([la,lo]) => { laMin=Math.min(laMin,la); laMax=Math.max(laMax,la);
+                             loMin=Math.min(loMin,lo); loMax=Math.max(loMax,lo); });
+  const m = 0.12;
+  laMin-=m; laMax+=m; loMin-=m; loMax+=m;
+  // a esta latitud un grado de longitud mide menos que uno de latitud
+  const k = Math.cos((laMin+laMax)/2 * Math.PI/180);
+  const anchoG = (loMax-loMin)*k, altoG = laMax-laMin;
+  // ojo: no llamar a esto "esc", que es el escapador de HTML
+  const escala = Math.min((w-16)/anchoG, (h-16)/altoG);
+  const dx = (w - anchoG*escala)/2, dy = (h - altoG*escala)/2;
+  const X = lo => dx + (lo-loMin)*k*escala;
+  const Y = la => dy + (laMax-la)*escala;
+
+  // cuenta eventos por subestacion, con su familia dominante
+  const cuenta = {};
+  ev.forEach(e => (e.se_cods||[]).forEach(cd => {
+    const a = cuenta[cd] || (cuenta[cd] = {n:0, mw:0, fam:{}});
+    a.n++; a.mw += e.mw||0;
+    const f = familia(e.tp).id; a.fam[f] = (a.fam[f]||0)+1;
+  }));
+  const conUbic = ev.filter(e => (e.se_cods||[]).length).length;
+
+  const gris = tinta("--ink-3");
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Mapa de incidentes">`;
+  pts.forEach(([la,lo]) => {
+    s += `<circle cx="${X(lo).toFixed(1)}" cy="${Y(la).toFixed(1)}" r="1.6" fill="${gris}" opacity="0.34"/>`;
+  });
+  const orden = Object.keys(cuenta).filter(cd => SE[cd])
+                      .sort((a,b) => cuenta[b].n - cuenta[a].n);
+  orden.forEach(cd => {
+    const a = cuenta[cd], p = SE[cd];
+    const dom = Object.keys(a.fam).sort((x,y) => a.fam[y]-a.fam[x])[0];
+    const color = tinta(FAMILIAS.find(f => f.id === dom).color);
+    const r = 3.2 + 2.4*Math.sqrt(a.n);
+    const apagada = st.ses.size && !st.ses.has(cd) ? " apagada" : "";
+    s += `<circle class="se${apagada}" data-cd="${cd}" cx="${X(p.lon).toFixed(1)}"`
+       + ` cy="${Y(p.lat).toFixed(1)}" r="${r.toFixed(1)}" fill="${color}"`
+       + ` fill-opacity="0.72" stroke="${tinta("--panel")}" stroke-width="1.4"/>`;
+  });
+  // nombre solo de los mayores, para no tapar el mapa
+  orden.slice(0,8).forEach(cd => {
+    const a = cuenta[cd], p = SE[cd];
+    const r = 3.2 + 2.4*Math.sqrt(a.n);
+    s += `<text x="${(X(p.lon)+r+5).toFixed(1)}" y="${(Y(p.lat)+4).toFixed(1)}"`
+       + ` font-size="11.5" fill="${tinta("--ink")}">${esc(p.nombre)} · ${a.n}</text>`;
+  });
+  s += `</svg>`;
+
+  pintar(cont, s, [[".se", el => {
+    const cd = el.dataset.cd, a = cuenta[cd], p = SE[cd];
+    let html = `<b>${esc(p.nombre)}</b><div class="r"><span>${esc(p.departamento||"")}</span><span></span></div>`;
+    html += `<div class="r"><span>Eventos</span><span>${nf(a.n)}</span></div>`;
+    if(a.mw) html += `<div class="r"><span>MW de carga</span><span>${nf(a.mw,1)}</span></div>`;
+    html += `<div class="r"><span>Circuitos</span><span>${nf(p.circuitos)}</span></div>`;
+    return html;
+  }]]);
+  cont.querySelectorAll(".se").forEach(el => el.addEventListener("click", () => {
+    const cd = el.dataset.cd;
+    st.ses.has(cd) ? st.ses.delete(cd) : st.ses.add(cd);
+    ocultarTip(); render();
+  }));
+
+  $("#leyenda-mapa").innerHTML = FAMILIAS.map(f =>
+    `<span><i style="background:${tinta(f.color)}"></i>${f.nombre}</span>`).join("");
+  $("#pie-mapa").textContent =
+    `Los puntos grises son los ${nf(pts.length)} circuitos de distribución: ahí llega la red. `
+    + `El tamaño de cada círculo es el número de eventos, no la energía perdida. `
+    + `${nf(ev.length - conUbic)} de ${nf(ev.length)} eventos del período no dicen dónde y no aparecen aquí.`;
+
+  const aviso = $("#aviso-mapa");
+  if(st.ses.size){
+    const nombres = [...st.ses].map(c => (SE[c]||{}).nombre || c).join(", ");
+    aviso.innerHTML = `<div class="aviso-filtro">Filtrando por <b>${esc(nombres)}</b>`
+      + `<button id="quitar-se">quitar</button></div>`;
+    $("#quitar-se").addEventListener("click", () => { st.ses.clear(); render(); });
+  } else aviso.innerHTML = "";
 }
 
 /* ---------- grafico: barras horizontales ---------- */
@@ -668,6 +787,9 @@ function render(){
       b.vals.map(v=>`<td class="num">${nf(v)}</td>`).join("") +
       `<td class="num">${nf(b.total)}</td></tr>`).join("") + `</tbody></table>`;
 
+  /* mapa */
+  mapa($("#ch-mapa"), ev);
+
   /* eventos por tipo */
   $("#leyenda-fam").innerHTML = FAMILIAS.map(f =>
     `<span><i style="background:${tinta(f.color)}"></i>${f.nombre}</span>`).join("");
@@ -764,7 +886,7 @@ $("#buscar").addEventListener("input", e => {
   temporizador = setTimeout(() => { st.q = pelar(e.target.value.trim()); render(); }, 180);
 });
 $("#limpiar").addEventListener("click", () => {
-  st.tipos.clear(); st.zonas.clear(); st.q = "";
+  st.tipos.clear(); st.zonas.clear(); st.ses.clear(); st.q = "";
   $("#buscar").value = "";
   document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed","false"));
   document.querySelectorAll("[data-preset]").forEach(o =>

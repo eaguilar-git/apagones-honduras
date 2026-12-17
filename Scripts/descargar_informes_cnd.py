@@ -38,6 +38,11 @@ PAGINA = "https://cnd.enee.hn/informe-diario/"
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = BASE_DIR / "PDFs"
 
+# Registro de lo ya descargado. En GitHub Actions la carpeta PDFs/ empieza
+# vacia en cada corrida (los PDF no se versionan), asi que este CSV, que si se
+# versiona, es lo que le dice al descargador que fechas ya tiene.
+REGISTRO = BASE_DIR / "Salidas" / "descargados.csv"
+
 # Opcional: ignorar cualquier informe anterior a esta fecha. None = sin limite.
 FECHA_DESDE = None  # ej. date(2026, 7, 1)
 
@@ -146,15 +151,36 @@ def archivo_valido(p: Path) -> bool:
         return False
 
 
-def fechas_en_disco() -> set:
-    """Fechas de los informes ya descargados y completos."""
-    fechas, dañados = set(), []
+def leer_registro() -> dict:
+    """{fecha: archivo} de Salidas/descargados.csv (vacio si no existe)."""
+    reg = {}
+    if REGISTRO.exists():
+        for linea in REGISTRO.read_text(encoding="utf-8").splitlines()[1:]:
+            fch, _, archivo = linea.partition(",")
+            try:
+                reg[date.fromisoformat(fch.strip())] = archivo.strip()
+            except ValueError:
+                continue
+    return reg
+
+
+def guardar_registro(reg: dict) -> None:
+    REGISTRO.parent.mkdir(parents=True, exist_ok=True)
+    filas = ["fecha,archivo"] + [f"{f.isoformat()},{a}" for f, a in sorted(reg.items())]
+    REGISTRO.write_text("\n".join(filas) + "\n", encoding="utf-8")
+
+
+def fechas_en_disco(reg: dict) -> set:
+    """Fechas de los informes ya descargados: los completos en PDFs/ mas los
+    anotados en el registro. Los del disco se anotan en el registro."""
+    fechas, dañados = set(reg), []
     for p in sorted(OUT_DIR.glob("INFORME DIARIO*")):
         f = fecha_de_texto(p.name)
         if not f:
             continue
         if archivo_valido(p):
             fechas.add(f)
+            reg.setdefault(f, p.name)
         else:
             dañados.append(p.name)
     if dañados:
@@ -242,7 +268,7 @@ async def click_siguiente(frame, page) -> bool:
     return False
 
 
-async def descargar_fila(context, fila, contadores, ya_tengo):
+async def descargar_fila(context, fila, contadores, ya_tengo, reg):
     url, etiqueta = fila["url"], fila["etiqueta"]
     k1 = re.search(r"k1=(\d+)", url)
     k1 = k1.group(1) if k1 else "x"
@@ -278,6 +304,7 @@ async def descargar_fila(context, fila, contadores, ya_tengo):
         f = fecha_de_texto(etiqueta) or fecha_de_texto(nombre)
         if f:
             ya_tengo.add(f)
+            reg[f] = nombre
         print(f"    [{contadores['nuevos']}] {nombre} ({len(cuerpo)/1024:.0f} KB)")
         await asyncio.sleep(1)
     except Exception as exc:
@@ -291,9 +318,10 @@ async def main() -> None:
 
     if RECORRER_TODO:
         print("Modo --todo: se recorre la tabla completa.")
-    ya_tengo = fechas_en_disco()
+    reg = leer_registro()
+    ya_tengo = fechas_en_disco(reg)
     if ya_tengo:
-        print(f"Ya hay {len(ya_tengo)} informes en disco "
+        print(f"Ya hay {len(ya_tengo)} informes descargados "
               f"({min(ya_tengo)} a {max(ya_tengo)}). Solo se bajaran los nuevos.")
     else:
         print("Folder vacio: se descargara todo el historico.")
@@ -329,7 +357,7 @@ async def main() -> None:
 
             print(f"\nPagina {pagina}: {en_pagina} filas, {len(filas)} por descargar")
             for f in filas:
-                await descargar_fila(context, f, contadores, ya_tengo)
+                await descargar_fila(context, f, contadores, ya_tengo, reg)
 
             # Parada: dos paginas seguidas sin nada nuevo que bajar
             paginas_sin_nuevos = 0 if filas else paginas_sin_nuevos + 1
@@ -344,6 +372,8 @@ async def main() -> None:
                 break
 
         await browser.close()
+
+    guardar_registro(reg)
 
     print(f"\nListo: {contadores['nuevos']} descargados, "
           f"{contadores['saltados']} ya existian, {contadores['errores']} errores.")

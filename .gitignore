@@ -1,0 +1,18 @@
+# Los informes en PDF no se versionan: pesan ~356 MB y el propio pipeline
+# los vuelve a bajar del CND con Scripts/descargar_informes_cnd.py
+PDFs/*
+!PDFs/.gitkeep
+
+# Diagnosticos del scraper: contienen IDs de sesion y tokens del APEX del CND
+diagnostico_cnd.txt
+*_diagnostico.txt
+
+# Temporales de Excel, macOS y Python
+~$*
+.DS_Store
+__pycache__/
+*.pyc
+
+# Scratch local
+_to_delete/
+_BORRAR/

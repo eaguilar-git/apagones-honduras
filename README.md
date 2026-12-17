@@ -6,11 +6,13 @@ Este repositorio baja los **informes diarios del Centro Nacional de Despacho
 (CND / ENEE)**, extrae de cada PDF lo que normalmente se queda enterrado en el
 texto, y publica los datos en Excel, CSV y un tablero web.
 
-📊 **[Ver el tablero](https://TU-USUARIO.github.io/apagones-honduras/)** ·
+📊 **[Ver el tablero](https://eaguilar-git.github.io/apagones-honduras/)** ·
 📁 [Datos en CSV](Salidas/csv) · [Excel](Salidas)
 
-**Cobertura actual:** 307 informes, del 2 de noviembre de 2025 al 7 de
-septiembre de 2026.
+**Se actualiza solo todos los días** con GitHub Actions (ver
+[Automatización](#automatización)). La cobertura al día está en la hoja
+`Diario` de `Salidas/ENS_CND.xlsx`; al 17 de diciembre de 2026 eran 407
+informes, del 2 de noviembre de 2025 al 16 de diciembre de 2026.
 
 ---
 
@@ -80,19 +82,26 @@ debería decirlo.
 │   ├── descargar_informes_cnd.py   # baja los PDF del portal del CND
 │   ├── extraer_ens_cnd.py          # PDF  -> Salidas/ENS_CND.xlsx
 │   ├── exportar_csv.py             # xlsx -> Salidas/csv/*.csv
+│   ├── ubicar_subestaciones.py     # eventos + circuitos -> ubicaciones.csv
 │   ├── tablero_apagones.py         # xlsx -> Tablero_Apagones.xlsx
 │   └── tablero_web.py              # xlsx -> tablero HTML + docs/index.html
+├── Referencias/circuitos.xlsx      # circuitos de distribución con coordenadas
 ├── PDFs/                           # informes descargados (no versionados)
 ├── Salidas/
 │   ├── ENS_CND.xlsx                # datos crudos extraídos
+│   ├── descargados.csv             # registro de informes ya bajados
+│   ├── ubicaciones.csv             # subestación -> coordenadas
 │   ├── Tablero_Apagones.xlsx       # panel con ventana de fechas viva
 │   ├── Tablero_Apagones.html       # tablero web autocontenido
 │   └── csv/                        # una hoja por archivo, UTF-8
 └── docs/index.html                 # lo que sirve GitHub Pages
 ```
 
-Los PDF **no** están versionados: son 356 MB y el propio pipeline los vuelve a
-bajar. `PDFs/` queda vacía en el clon y se llena en la primera corrida.
+Los PDF **no** están versionados: pasan de 500 MB. `PDFs/` queda vacía en el
+clon. El descargador consulta `Salidas/descargados.csv` para saber qué fechas
+ya tiene, así que solo baja los informes nuevos. Para reconstruir el archivo
+completo de PDF en una máquina propia, borrá ese CSV y corré el descargador
+con `--todo`.
 
 ## Cómo correrlo
 
@@ -102,8 +111,9 @@ python -m playwright install chromium
 
 cd Scripts
 python descargar_informes_cnd.py     # --todo para recorrer el histórico completo
-python extraer_ens_cnd.py            # --rehacer para reprocesar todo
+python extraer_ens_cnd.py            # --rehacer para reprocesar todo (requiere todos los PDF)
 python exportar_csv.py
+python ubicar_subestaciones.py
 python tablero_apagones.py
 python tablero_web.py
 ```
@@ -114,6 +124,17 @@ puede mover o renombrar sin tocar el código.
 
 El descargador y el extractor son **incrementales**: solo tocan lo que falta.
 La primera corrida completa toma unos 20 minutos; las siguientes, segundos.
+
+## Automatización
+
+El workflow [`.github/workflows/actualizar.yml`](.github/workflows/actualizar.yml)
+corre todos los días a las 8:00 a. m. hora de Honduras (14:00 UTC). Instala
+las dependencias, baja los informes nuevos del CND, corre los seis pasos del
+pipeline y, si algo cambió, hace commit de `Salidas/` y `docs/`. GitHub Pages
+publica `docs/index.html`, así que el tablero en línea se actualiza solo.
+
+También se puede correr a mano desde la pestaña **Actions → Actualizar
+apagones → Run workflow**.
 
 ## Diccionario de datos
 
