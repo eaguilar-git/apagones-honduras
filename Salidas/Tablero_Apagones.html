@@ -217,6 +217,11 @@ tbody tr:hover{background:var(--panel-2)}
 .marca-tipo i{width:8px; height:8px; border-radius:2px; flex:none}
 
 /* ---------- tooltip ---------- */
+.info{flex:none; width:18px; height:18px; border-radius:50%; border:1.5px solid var(--ink-3); background:transparent;
+  color:var(--ink-3); font:700 11px/1 Lato,system-ui,sans-serif; font-style:italic; cursor:help; padding:0;
+  display:inline-grid; place-items:center; margin-left:7px; vertical-align:2px}
+.info:hover,.info:focus-visible{border-color:var(--ink); color:var(--ink); outline:none}
+.tip.ancho{max-width:340px; white-space:normal; line-height:1.45}
 .tip{position:fixed; z-index:60; pointer-events:none; background:var(--ink);
   color:var(--ground); border-radius:7px; padding:8px 11px; font-size:12px;
   line-height:1.45; box-shadow:0 6px 22px -8px rgba(0,0,0,.5); max-width:280px}
@@ -1398,6 +1403,37 @@ document.querySelectorAll("[data-tipo]").forEach(b =>
   b.addEventListener("click", () => alternar(b, st.tipos, b.dataset.tipo)));
 document.querySelectorAll("[data-zona]").forEach(b =>
   b.addEventListener("click", () => alternar(b, st.zonas, b.dataset.zona)));
+
+/* ---------- boton (i): que muestra cada panel ---------- */
+const INFO = {
+  "Energia no suministrada por causa": "Energía que el sistema dejó de entregar (MWh), según el resumen diario del CND, en tres categorías: fallas de transmisión y distribución, criterios de calidad y seguridad (carga desconectada a propósito para proteger la red) y déficit de generación (no hubo suficiente generación). Es un total del país: responde a fechas, días y causa, no a zona ni línea.",
+  "Dónde ocurren los incidentes": "Tres vistas. Subestaciones: un círculo por subestación que el CND nombra en el evento, del tamaño de sus eventos o MW y del color de la causa más común. Líneas de transmisión: la red del PERT, más gruesa y roja donde más falla. Déficit por zona: racionamientos y baja frecuencia por zona; la mayoría no dice dónde y va en el recuadro nacional.",
+  "Subestaciones mas afectadas": "Las 10 subestaciones que más aparecen en los eventos del rango filtrado. Un evento puede nombrar varias subestaciones.",
+  "Lineas con mas fallas": "Las 10 líneas de transmisión (código L###) que más aparecen en los eventos del rango filtrado.",
+  "Líneas crónicas": "Líneas que fallaron al menos dos veces en el rango: cuántas veces, cada cuántos días en promedio, la última falla, y la carga (MW) y horas afectadas. Sirve para priorizar mantenimiento.",
+  "Eventos por tipo": "Cuántos eventos hubo de cada tipo, con la clasificación que usa el CND en su informe. El color agrupa los tipos en fallas de red, desconexión de carga, déficit de generación y mantenimiento.",
+  "Causas físicas que menciona el CND": "Causas que aparecen escritas en la descripción del evento: vegetación, incendio o quema, lluvia, daño en equipo, animales o vandalismo. La mayoría de los eventos no dice la causa física, así que esto es indicativo, no una estadística completa.",
+  "Cuándo empiezan los eventos": "Cada celda es una hora del día en un día de la semana. Más oscuro, más eventos empezaron a esa hora. Usa la hora de inicio que reporta el CND.",
+  "Cuánto tarda en volver la luz": "Mediana de la duración de los eventos (de la hora de inicio a la de restablecimiento), por zona o por tipo. Solo cuenta eventos con ambas horas y grupos con al menos 3 eventos.",
+  "Generación fuera de servicio y déficit": "Línea roja (eje derecho, MW): promedio diario de capacidad de generación indisponible por falla o mantenimiento, según la página 3 del informe. Barras moradas (eje izquierdo, MWh): energía no servida por déficit de generación. Son dos escalas distintas; lo importante es si suben juntas.",
+  "Unidades más tiempo fuera": "Las 10 unidades generadoras con más MW indisponibles en promedio durante el rango, con los días que estuvieron reportadas fuera y su causa más común.",
+  "Margen de reserva en la punta nocturna": "Generación disponible menos la demanda en la hora pico de la noche (MW), según el CND. Si es positivo, sobraba generación; si es negativo, la demanda superó lo disponible y hubo que racionar o importar. La línea en cero marca el límite.",
+  "Detalle de eventos": "Cada evento del rango filtrado con la descripción original del CND. Se puede descargar en CSV desde el sitio público."
+};
+document.querySelectorAll(".panel header h2").forEach(h => {
+  const txt = INFO[h.textContent.trim()]; if(!txt) return;
+  const b = document.createElement("button");
+  b.className = "info"; b.type = "button"; b.textContent = "i"; b.setAttribute("aria-label", "Qué muestra este gráfico: " + txt);
+  const ver = e => { const r = b.getBoundingClientRect(); tip.classList.add("ancho");
+    verTip({clientX: e.clientX ?? r.right, clientY: e.clientY ?? r.top}, txt); };
+  const ocultar = () => { ocultarTip(); tip.classList.remove("ancho"); };
+  b.addEventListener("mouseenter", ver); b.addEventListener("mouseleave", ocultar);
+  b.addEventListener("focus", e => { const r = b.getBoundingClientRect(); ver({clientX:r.right, clientY:r.top}); });
+  b.addEventListener("blur", ocultar);
+  b.addEventListener("click", e => { e.stopPropagation(); tip.hidden ? ver(e) : ocultar(); });
+  h.append(b);
+});
+document.addEventListener("click", e => { if(!e.target.closest(".info") && tip.classList.contains("ancho")){ ocultarTip(); tip.classList.remove("ancho"); } });
 
 // el boton del año toma el año del dato mas reciente: en 2027 dira 2027
 $("#btn-anio").textContent = ULTIMA.slice(0,4);
