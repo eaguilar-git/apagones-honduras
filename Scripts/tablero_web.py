@@ -1367,19 +1367,21 @@ function mapaDeficit(cont, ev, ds){
     s += `<text x="${x.toFixed(1)}" y="${(y+14).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="${ink2}" style="pointer-events:none">${a ? nf(a.n)+(a.n===1?" evento":" eventos") : "sin eventos"}</text>`;
   });
   // recuadro de alcance nacional
-  const bw = Math.min(260, w*0.42), bx = w - bw - 8, by = 8;
-  s += `<rect x="${bx}" y="${by}" width="${bw}" height="72" rx="8" fill="${panel}" stroke="${color}" stroke-width="1.5"/>`
+  const ensDef = ds.reduce((t,d) => t + (d.g||0), 0);
+  const bw = Math.min(270, w*0.44), bx = w - bw - 8, by = 8;
+  s += `<rect x="${bx}" y="${by}" width="${bw}" height="92" rx="8" fill="${panel}" stroke="${color}" stroke-width="1.5"/>`
      + `<text x="${bx+12}" y="${by+20}" font-size="10" font-weight="700" fill="${color}" letter-spacing=".06em">A NIVEL NACIONAL, SIN ZONA</text>`
      + `<text x="${bx+12}" y="${by+42}" font-size="17" font-weight="700" fill="${ink}">${nf(nac.n)} eventos</text>`
-     + `<text x="${bx+12}" y="${by+61}" font-size="11" fill="${ink2}">${nf(nac.mw)} MW desconectados${nac.mwh ? " · "+nf(nac.mwh)+" MWh" : ""}</text>`;
+     + `<text x="${bx+12}" y="${by+61}" font-size="11" fill="${ink2}">${nf(nac.mw)} MW desconectados en total</text>`
+     + `<text x="${bx+12}" y="${by+80}" font-size="11" fill="${ink2}">ENS por déficit (resumen diario): <tspan font-weight="700" fill="${ink}">${nf(ensDef)} MWh</tspan></text>`;
   s += `</svg>`;
   pintar(cont, s, [[".dz", el => { const zo = el.dataset.z, a = z[zo];
     return `<b>${esc(zo)}</b>` + (a ? `<div class="r"><span>Eventos</span><span>${nf(a.n)}</span></div><div class="r"><span>MW desconectados</span><span>${nf(a.mw,1)}</span></div>`
       + (a.mwh ? `<div class="r"><span>MWh reportados</span><span>${nf(a.mwh,1)}</span></div>` : "") : `<div class="r"><span>Sin eventos de déficit en el rango</span></div>`); }]]);
-  const ensDef = ds.reduce((t,d) => t + (d.g||0), 0);
   $("#leyenda-def").innerHTML = `<span><i style="background:${color}"></i>Racionamiento, baja frecuencia y pérdida de generación (más oscuro, más eventos)</span>`;
   $("#pie-def").textContent = `${nf(def.length)} eventos de déficit en el rango; ${nf(nac.n)} el CND los reporta "a nivel nacional" sin decir dónde, `
-    + `por eso van en el recuadro y no en el mapa. La ENS por déficit de generación del resumen diario suma ${nf(ensDef)} MWh en el rango. `
+    + `por eso van en el recuadro y no en el mapa. Los eventos dan MW desconectados; la energía (MWh) sale del resumen diario del CND `
+    + `y es la misma cifra que usa la tarjeta de energía no suministrada cuando filtrás por una causa de déficit. `
     + `Las zonas son las que nombra el CND; su asignación por departamento es aproximada.`;
 }
 
