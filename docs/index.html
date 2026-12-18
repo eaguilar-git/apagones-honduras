@@ -729,6 +729,15 @@ function mapa(cont, ev){
       + `<button id="quitar-se">quitar</button></div>`;
     $("#quitar-se").addEventListener("click", () => { st.ses.clear(); render(); });
   } else aviso.innerHTML = "";
+  // si la mayoria de los eventos filtrados no dice donde (tipico del deficit), avisar y ofrecer la vista por zona
+  const sinUbic = ev.length - conUbic, nDef = ev.filter(e => familia(e.tp).id === "deficit").length;
+  if(ev.length && sinUbic / ev.length > 0.5){
+    aviso.insertAdjacentHTML("beforeend", `<div class="aviso-filtro">${nf(sinUbic)} de ${nf(ev.length)} eventos filtrados no nombran una subestación`
+      + (nDef ? `: el CND reporta casi todo el racionamiento y la baja frecuencia "a nivel nacional"` : "")
+      + `. <button id="ir-def">Ver déficit por zona</button></div>`);
+    $("#ir-def").addEventListener("click", () => { st.vista = "def";
+      document.querySelectorAll("[data-vista]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.vista === "def"))); render(); });
+  }
 }
 
 /* ---------- grafico: barras horizontales ---------- */
