@@ -222,6 +222,29 @@ tbody tr:hover{background:var(--panel-2)}
   display:inline-grid; place-items:center; margin-left:7px; vertical-align:2px}
 .info:hover,.info:focus-visible{border-color:var(--ink); color:var(--ink); outline:none}
 .tip.ancho{max-width:340px; white-space:normal; line-height:1.45}
+.abre-cajon{font:inherit}
+.nav-sec .abre-cajon{flex:none; font-size:12.5px; font-weight:700; color:var(--ground); background:var(--rojo);
+  border:0; border-radius:6px; padding:5px 11px; cursor:pointer}
+.nav-sec .abre-cajon:hover{filter:brightness(1.1)}
+.pestana{position:fixed; right:0; top:50%; z-index:55; transform:translateY(-50%); writing-mode:vertical-rl;
+  rotate:180deg; background:var(--rojo); color:#fff; border:0; border-radius:0 8px 8px 0; padding:14px 8px;
+  font-size:12.5px; font-weight:700; letter-spacing:.06em; cursor:pointer; box-shadow:0 4px 18px -6px rgba(0,0,0,.45)}
+.pestana:hover{padding-right:11px}
+.velo{position:fixed; inset:0; z-index:70; background:rgba(10,15,25,.38)}
+.cajon{position:fixed; top:0; right:0; bottom:0; z-index:71; width:min(440px,92vw); background:var(--ground);
+  border-left:1px solid var(--line); box-shadow:-12px 0 40px -18px rgba(0,0,0,.5); overflow-y:auto;
+  padding:20px 20px 28px; display:flex; flex-direction:column; gap:14px;
+  transform:translateX(105%); transition:transform .22s ease; visibility:hidden}
+.cajon.abierto{transform:none; visibility:visible}
+@media (prefers-reduced-motion: reduce){.cajon{transition:none}}
+.cajon-cab{display:flex; align-items:center; justify-content:space-between}
+.cajon-x{border:0; background:var(--panel-2); color:var(--ink); width:34px; height:34px; border-radius:50%;
+  font-size:22px; line-height:1; cursor:pointer}
+.cajon-x:hover{background:var(--line)}
+.cajon .bloque-h{font-size:21px}
+.cajon .alerta{flex-direction:column; gap:6px}
+.cajon-sub{margin:4px 0 0; font-size:12px; color:var(--ink-3); font-weight:600}
+.cajon .hallazgos{grid-template-columns:1fr}
 .plegable > summary{list-style:none; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
   font-size:13px; font-weight:600; color:var(--ink); background:var(--panel-2); border-radius:8px;
   padding:9px 14px; min-height:38px; user-select:none}
@@ -291,7 +314,7 @@ footer a{color:var(--ink-2)}
 
 <div class="filtros-dd">
   <nav class="nav-sec" aria-label="Secciones">
-    <a href="#sec-resumen" data-ir="resumen">Resumen</a><a href="#sec-donde" data-ir="donde">Dónde</a><a href="#sec-porque" data-ir="porque">Por qué</a><a href="#sec-cuando" data-ir="cuando">Cuándo</a><a href="#sec-gen" data-ir="gen">Generación</a><a href="#sec-datos" data-ir="datos">Datos</a>
+    <button type="button" class="abre-cajon" aria-controls="cajon" aria-expanded="false">Resumen</button><a href="#sec-resumen" data-ir="resumen">Panorama</a><a href="#sec-donde" data-ir="donde">Dónde</a><a href="#sec-porque" data-ir="porque">Por qué</a><a href="#sec-cuando" data-ir="cuando">Cuándo</a><a href="#sec-gen" data-ir="gen">Generación</a><a href="#sec-datos" data-ir="datos">Datos</a>
   </nav>
   <details class="dd"><summary><span class="dd-et">Causa</span><span class="dd-v" data-todo="Todas">Todas</span></summary>
     <div class="dd-panel" id="chips-tipo"></div></details>
@@ -316,12 +339,7 @@ footer a{color:var(--ink-2)}
 </div>
 
 <section class="bloque" id="sec-resumen">
-  <div class="bloque-cab"><h2 class="bloque-t">Resumen</h2><p class="bloque-h" id="h-resumen"></p></div>
-<ol class="hallazgos" id="hallazgos"></ol>
-<section class="alerta">
-  <span class="marca">Causa dominante</span>
-  <p id="alerta-txt"></p>
-</section>
+  <div class="bloque-cab"><h2 class="bloque-t">Panorama</h2></div>
 <section class="kpis" id="kpis"></section>
 <div class="rejilla">
   <article class="panel ancho">
@@ -454,6 +472,22 @@ footer a{color:var(--ink-2)}
 </section>
 </section>
 
+
+<button type="button" class="pestana abre-cajon" aria-controls="cajon" aria-expanded="false">Resumen</button>
+<div class="velo" id="velo" hidden></div>
+<aside class="cajon" id="cajon" role="dialog" aria-modal="true" aria-labelledby="cajon-t" aria-hidden="true">
+  <div class="cajon-cab">
+    <h2 class="bloque-t" id="cajon-t">Resumen</h2>
+    <button type="button" class="cajon-x" aria-label="Cerrar resumen">×</button>
+  </div>
+  <p class="bloque-h" id="h-resumen"></p>
+  <section class="alerta">
+    <span class="marca">Causa dominante</span>
+    <p id="alerta-txt"></p>
+  </section>
+  <p class="cajon-sub">Hallazgos del rango filtrado. Toca uno para ir a su sección.</p>
+  <ol class="hallazgos" id="hallazgos"></ol>
+</aside>
 
 <footer>
   <p class="firma">Potencia Honduras · una iniciativa de ASJ, Asociación para una Sociedad más Justa</p>
@@ -1516,8 +1550,23 @@ document.querySelectorAll(".dd").forEach(d => d.addEventListener("toggle", () =>
   const medir = () => raiz.style.setProperty("--barra-h",
     getComputedStyle(barra).position === "sticky" ? barra.offsetHeight + "px" : "0px");
   const roBarra = new ResizeObserver(medir); roBarra.observe(barra); addEventListener("resize", medir); medir(); }
+/* ---------- cajon lateral del resumen ---------- */
+const cajon = $("#cajon"), velo = $("#velo"), abridores = [...document.querySelectorAll(".abre-cajon")];
+let antesDeCajon = null;
+function cajonAbierto(si){
+  if(si) antesDeCajon = document.activeElement;
+  cajon.classList.toggle("abierto", si); cajon.setAttribute("aria-hidden", String(!si)); velo.hidden = !si;
+  abridores.forEach(b => b.setAttribute("aria-expanded", String(si)));
+  $(".pestana").hidden = si;
+  if(si) $(".cajon-x").focus(); else if(antesDeCajon && antesDeCajon.focus) antesDeCajon.focus();
+}
+abridores.forEach(b => b.addEventListener("click", () => cajonAbierto(!cajon.classList.contains("abierto"))));
+$(".cajon-x").addEventListener("click", () => cajonAbierto(false));
+velo.addEventListener("click", () => cajonAbierto(false));
+document.addEventListener("keydown", e => { if(e.key === "Escape" && cajon.classList.contains("abierto")) cajonAbierto(false); });
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-ir]"); if(!a) return;
+  if(a.closest("#cajon")) { antesDeCajon = null; cajonAbierto(false); }
   e.preventDefault(); const sec = $("#sec-" + a.dataset.ir); if(sec) sec.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
 });
 { const fd = $(".filtros-dd"), raiz = document.documentElement;
