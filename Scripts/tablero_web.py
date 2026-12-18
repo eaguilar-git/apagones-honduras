@@ -1494,7 +1494,15 @@ function hallazgos(ds, ev){
   // por que
   const porT = {}; ev.forEach(e => porT[e.tp] = (porT[e.tp]||0) + 1);
   const topT = Object.entries(porT).sort((a,b)=>b[1]-a[1])[0];
-  H.porque = topT ? `"${esc(topT[0])}" es el tipo de evento más frecuente: ${nf(topT[1])} de ${nf(ev.length)} (${pc(topT[1], ev.length)}).` : "";
+  const cfP = {}; ev.forEach(e => (e.cf||[]).forEach(c => cfP[c] = (cfP[c]||0) + 1));
+  const cfTopP = Object.entries(cfP).sort((a,b)=>b[1]-a[1])[0], nCf = ev.filter(e => (e.cf||[]).length).length;
+  const nSob = ev.filter(e => /criterios/i.test(e.tp) && /sobrecarga/i.test(e.tx||"")).length;
+  H.porque = !topT ? ""
+    : Object.keys(porT).length > 1 ? `"${esc(topT[0])}" es el tipo de evento más frecuente: ${nf(topT[1])} de ${nf(ev.length)} (${pc(topT[1], ev.length)}).`
+        + (nSob ? ` ${nf(nSob)} son cortes para no sobrecargar transformadores.` : "")
+    : nSob ? `Los ${nf(ev.length)} eventos son "${esc(topT[0])}"; ${nf(nSob)} (${pc(nSob, ev.length)}) son cortes para no sobrecargar un transformador.`
+    : cfTopP ? `Los ${nf(ev.length)} eventos son "${esc(topT[0])}". Solo ${nf(nCf)} dicen la causa física; la más común es ${cfTopP[0].toLowerCase()} (${nf(cfTopP[1])}).`
+    : `Los ${nf(ev.length)} eventos son "${esc(topT[0])}"; el CND no dice la causa física en ninguno.`;
   // cuando
   const hrs = Array(24).fill(0); let nh = 0;
   ev.forEach(e => { const hh = e.hi ? parseInt(e.hi, 10) : NaN; if(hh>=0 && hh<24){ hrs[hh]++; nh++; } });
@@ -1504,8 +1512,16 @@ function hallazgos(ds, ev){
     + (durs.length ? ` La luz tarda ${nf(mediana(durs),1)} h en volver, en la mediana.` : "") : "";
   // generacion
   const diasDef = ds.filter(d => (d.g||0) > 0);
-  H.gen = diasDef.length ? `Hubo racionamiento por falta de generación en ${nf(diasDef.length)} días, con ${nf(T.g)} MWh sin servir, entre ${fechaCorta(diasDef[0].f)} y ${fechaCorta(diasDef[diasDef.length-1].f)}.`
-        : "No hubo racionamiento por déficit de generación en este rango.";
+  const evDef = ev.filter(e => ENS_DE_TIPO(e.tp) === 2), mwDef = evDef.reduce((a,e)=>a+(e.mw||0),0);
+  let genFuera = 0;
+  if(D.ind && D.ind.r && ds.length){ const ix = new Map(D.dias.map((d,i) => [d.f, i])), en = new Set(ds.map(d => ix.get(d.f)));
+    genFuera = D.ind.r.reduce((a,[di,,mw]) => a + (en.has(di) ? mw : 0), 0) / ds.length; }
+  const nacional = diasDef.length ? `en todo el país hubo racionamiento por falta de generación en ${nf(diasDef.length)} días (${nf(T.g)} MWh)` : "en todo el país no hubo racionamiento por falta de generación";
+  H.gen = !act.has(2) ? `La causa filtrada no es déficit de generación. Como contexto, ${nacional}, con ${nf(genFuera)} MW de generación fuera de servicio en promedio por día.`
+    : soloEv ? (evDef.length ? `Con estos filtros hay ${nf(evDef.length)} eventos de déficit (racionamiento o baja frecuencia), con ${nf(mwDef)} MW desconectados; ${nacional}.`
+                             : `Con estos filtros no hay eventos de déficit de generación; ${nacional}.`)
+    : diasDef.length ? `Hubo racionamiento por falta de generación en ${nf(diasDef.length)} días, con ${nf(T.g)} MWh sin servir, entre ${fechaCorta(diasDef[0].f)} y ${fechaCorta(diasDef[diasDef.length-1].f)}. Había ${nf(genFuera)} MW de generación fuera de servicio en promedio por día.`
+    : `No hubo racionamiento por déficit de generación en este rango; había ${nf(genFuera)} MW de generación fuera de servicio en promedio por día.`;
   H.datos = `${nf(ev.length)} eventos en el rango, con su descripción original del CND.`;
   Object.entries(H).forEach(([k,v]) => { const el = $("#h-"+k); if(el) el.innerHTML = v; });
   /* causas de fondo: lo que dicen los textos del CND y la indisponibilidad de generacion */
