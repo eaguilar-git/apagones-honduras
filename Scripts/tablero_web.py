@@ -548,7 +548,7 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   <article class="panel ancho">
     <header>
       <h2>Energia no suministrada por causa</h2>
-      <span class="pista">Clasificacion del propio CND · responde solo al rango de fechas</span>
+      <span class="pista" id="nota-ens">Clasificación del propio CND</span>
     </header>
     <div class="leyenda" id="leyenda-ens"></div>
     <div class="lienzo" id="ch-ens"></div>
@@ -1067,6 +1067,8 @@ const SERIES_ENS = [
   {nombre:"Criterios de calidad y seguridad", color:"--s2", campo:"c"},
   {nombre:"Déficit de generación", color:"--s4", campo:"g"},
 ];
+// cada tipo de evento del CND cae en una de las tres categorias de ENS del resumen diario
+const ENS_DE_TIPO = t => /racionamiento|frecuencia|p[eé]rdida de generaci/i.test(t) ? 2 : /criterios/i.test(t) ? 1 : 0;
 
 function conteo(lista, llave){
   const m = new Map();
@@ -1461,15 +1463,22 @@ function render(){
   }
   $("#alerta-txt").innerHTML = txt;
 
-  /* grafico ENS */
+  /* grafico ENS: el filtro de causa elige cuales de las tres categorias se ven */
+  const activas = st.tipos.size ? new Set([...st.tipos].map(ENS_DE_TIPO)) : new Set([0,1,2]);
+  const idx = [0,1,2].filter(j => activas.has(j));
+  const serVis = idx.map(j => SERIES_ENS[j]);
+  const bVis = buckets.map(b => ({...b, vals: idx.map(j => b.vals[j]), total: idx.reduce((t,j) => t + b.vals[j], 0)}));
   $("#leyenda-ens").innerHTML = SERIES_ENS.map((s,j) =>
-    `<span><i style="background:${tinta(s.color)}"></i>${s.nombre}
+    `<span style="${activas.has(j) ? "" : "opacity:.35"}"><i style="background:${tinta(s.color)}"></i>${s.nombre}
      <b style="color:var(--ink)">${nf(suma?100*tot[j]/suma:0,1)}%</b></span>`).join("");
-  apiladas($("#ch-ens"), buckets, SERIES_ENS, modo);
+  apiladas($("#ch-ens"), bVis, serVis, modo);
+  $("#nota-ens").textContent = st.tipos.size
+    ? `Filtrado por causa: muestra ${serVis.map(s => s.nombre.toLowerCase()).join(" y ")}. Zona, tensión y subestación no aplican: el CND da la ENS como total diario del país.`
+    : "Clasificación del propio CND. Es el total diario del país: responde a fechas, días y causa, no a zona, tensión ni subestación.";
   $("#tb-ens").innerHTML = `<table><thead><tr><th>Periodo</th>` +
-    SERIES_ENS.map(s=>`<th class="num">${s.nombre} (MWh)</th>`).join("") +
+    serVis.map(s=>`<th class="num">${s.nombre} (MWh)</th>`).join("") +
     `<th class="num">Total</th><th class="num">Costo CRIE (USD M)</th><th class="num">Costo CREE (USD M)</th></tr></thead><tbody>` +
-    buckets.map(b=>`<tr><td class="cod">${esc(etiquetaBucket(b.k,modo))}</td>` +
+    bVis.map(b=>`<tr><td class="cod">${esc(etiquetaBucket(b.k,modo))}</td>` +
       b.vals.map(v=>`<td class="num">${nf(v)}</td>`).join("") +
       `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.cx/1e6,2)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
 
