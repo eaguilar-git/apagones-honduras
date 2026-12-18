@@ -1290,7 +1290,7 @@ function cronicas(ev){
 /* ---------- enlace con filtros ---------- */
 function aHash(){
   const p = new URLSearchParams();
-  if(st.desde !== PRIMERA) p.set("desde", st.desde);
+  if(st.desde !== INICIO_ANIO) p.set("desde", st.desde);
   if(st.hasta !== ULTIMA) p.set("hasta", st.hasta);
   [["tipo",st.tipos],["zona",st.zonas],["se",st.ses],["kv",st.kv],["cf",st.cf]].forEach(([k,v]) => { if(v.size) p.set(k, [...v].join("|")); });
   if(st.q) p.set("q", $("#buscar").value.trim());
@@ -1317,7 +1317,8 @@ function deHash(){
   marcar("[data-dur]", b => +b.dataset.dur === st.dur); marcar("[data-sem]", b => b.dataset.sem === st.sem);
   marcar("[data-def]", () => st.def); marcar("[data-tam]", b => b.dataset.tam === st.tam);
   marcar("[data-vista]", b => b.dataset.vista === st.vista);
-  const d = p.get("desde") || PRIMERA, h = p.get("hasta") || ULTIMA;
+  const d = p.get("desde") || INICIO_ANIO, h = p.get("hasta") || ULTIMA;
+  if(!p.get("desde") && !p.get("hasta")) marcarAnio();
   if(p.get("desde") || p.get("hasta")) document.querySelectorAll("[data-preset]").forEach(o => o.setAttribute("aria-pressed","false"));
   fijarRango(d < PRIMERA ? PRIMERA : d, h > ULTIMA ? ULTIMA : h);
 }
@@ -1605,6 +1606,10 @@ function fijarRango(desde, hasta){
   render();
 }
 const PRIMERA = D.dias[0].f, ULTIMA = D.dias[D.dias.length-1].f;
+// vista por defecto: el año del informe mas reciente (en 2027 sera 2027)
+const INICIO_ANIO = ULTIMA.slice(0,4) + "-01-01" < PRIMERA ? PRIMERA : ULTIMA.slice(0,4) + "-01-01";
+const marcarAnio = () => document.querySelectorAll("[data-preset]").forEach(o =>
+  o.setAttribute("aria-pressed", String(o.dataset.preset === "anio")));
 function menos(dias){
   const d = new Date(ULTIMA+"T00:00:00");
   d.setDate(d.getDate()-dias+1);
@@ -1639,7 +1644,7 @@ document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("clic
   if(yaActivo){ fijarRango(PRIMERA, ULTIMA); return; }
   b.setAttribute("aria-pressed","true");
   if(p==="todo") fijarRango(PRIMERA, ULTIMA);
-  else if(p==="anio") fijarRango(ULTIMA.slice(0,4)+"-01-01" < PRIMERA ? PRIMERA : ULTIMA.slice(0,4)+"-01-01", ULTIMA);
+  else if(p==="anio") fijarRango(INICIO_ANIO, ULTIMA);
   else fijarRango(menos(+p), ULTIMA);
 }));
 ["#desde","#hasta"].forEach(sel => $(sel).addEventListener("change", () => {
@@ -1658,9 +1663,8 @@ $("#limpiar").addEventListener("click", () => {
   st.kv.clear(); st.cf.clear(); st.dur = 0; st.sem = ""; st.def = false;
   $("#buscar").value = "";
   document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed","false"));
-  document.querySelectorAll("[data-preset]").forEach(o =>
-    o.setAttribute("aria-pressed", "false"));
-  fijarRango(PRIMERA, ULTIMA);
+  marcarAnio();
+  fijarRango(INICIO_ANIO, ULTIMA);
 });
 $("#chips-cf").insertAdjacentHTML("beforeend", (D.causas_fisicas||[]).map(c =>
   `<button class="chip" data-cf="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join(""));
