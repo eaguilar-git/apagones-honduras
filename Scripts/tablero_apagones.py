@@ -272,7 +272,7 @@ def construir_panel(ws, n_diario, n_apag, n_lineas, tipos_presentes,
     ws["B6"].alignment = Alignment(horizontal="center")
     ws["B6"].border = CAJA
     nota(ws, "C6", f"Precio CREE (regulatorio Honduras). El costo CRIE usa "
-                   f"sus escalones por profundidad del deficit: 466 / 870 / 1,216 / 2,056.")
+                   f"sus escalones por profundidad del deficit: 508 / 1,110 / 1,570 / 2,445 (CRIE-44-2023).")
 
     # ---- KPIs ----
     subtitulo(ws, "A7", "Resumen del periodo seleccionado")

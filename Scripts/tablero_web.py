@@ -742,8 +742,8 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   <p style="margin:0 0 8px">Costo de la energía no suministrada. <b>CRIE escalonado:</b>
   cada día la ENS se compara con la demanda de energía del día (producción bruta de la
   página 2 del informe más la ENS) y se cobra por tramos, como en la
-  <a href="__URL_CRIE__">Resolución CRIE-34-2018</a>: hasta el 5% de la demanda a
-  USD 466/MWh, del 5% al 10% a 870, del 10% al 30% a 1,216 y más allá a 2,056. Al usar el
+  <a href="__URL_CRIE__">Resolución CRIE-44-2023</a> (vigente desde diciembre de 2023): hasta el 5% de la demanda a
+  USD 508/MWh, del 5% al 10% a 1,110, del 10% al 30% a 1,570 y más allá a 2,445. Al usar el
   día completo y no la hora, el escalonado tiende a quedarse corto en las horas pico.
   <b>CREE:</b> <a href="__URL_CREE__">USD __CREE__/MWh</a>, el valor regulatorio de
   Honduras. Ambos son el costo estimado para los usuarios, no una pérdida contable de la ENEE.</p>

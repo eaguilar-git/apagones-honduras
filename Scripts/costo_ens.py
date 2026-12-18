@@ -8,25 +8,28 @@ CENS_CREE  USD 325/MWh. Valor regulatorio de Honduras: la CREE lo fijo en el
            Reglamento de Tarifas (2019) para el primer calculo tarifario y lo
            sigue citando en sus informes, p. ej. el Informe del Plan Quinquenal
            de Negocios 2026-2030 de la ENEE (CREE, agosto 2026), p. 21.
-CENS_CRIE  USD 466/MWh. Valor regional del Mercado Electrico Regional para
-           estudios de planificacion, Resolucion CRIE-34-2018, escalon 1
-           (deficit de 0 % a 5 % de la demanda). Los escalones siguientes son
-           870 (5-10 %), 1,216 (10-30 %) y 2,056 (mas de 30 %). Citado en el
-           Informe de Planeamiento Operativo de America Central 2023-2024 del
-           EOR, tabla 5.
+CENS_CRIE  USD 508/MWh. Valor regional del Mercado Electrico Regional para
+           la planificacion de generacion y transmision, Resolucion CRIE-44-2023
+           (14 dic 2023), que actualizo la CRIE-34-2018. Escalon 1 (deficit de
+           0 % a 5 % de la demanda); los siguientes son 1,110 (5-10 %),
+           1,570 (10-30 %) y 2,445 (mas de 30 %, el corte imprevisto).
+           La misma resolucion calcula para Honduras 485 / 1,117 / 1,574 / 2,143.
+           Antes (CRIE-34-2018): 466 / 870 / 1,216 / 2,056. El viejo valor
+           unico del EOR, USD 1,500/MWh, es anterior a 2018.
 
 Ninguno de los dos es lo que pierde la ENEE: es una estimacion del costo que
 sufren los usuarios por cada MWh que no recibieron.
 """
 
 CENS_CREE = 325.0
-CENS_CRIE = 466.0
-CRIE_ESCALONES = [(0.05, 466.0), (0.10, 870.0), (0.30, 1216.0), (1.00, 2056.0)]
+CENS_CRIE = 508.0
+CRIE_ESCALONES = [(0.05, 508.0), (0.10, 1110.0), (0.30, 1570.0), (1.00, 2445.0)]
 
 FUENTE_CREE = ("https://www.cree.gob.hn/wp-content/uploads/2026/08/"
                "Informe-De-Plan-Quinquenal-de-Negocios-2026-2030.pdf")
-FUENTE_CRIE = ("https://www.enteoperador.org/archivos/download/"
-               "Informe_Planeamiento_Operativo_2023-2024-Actualizacion_enero-2023.pdf")
+FUENTE_CRIE = ("https://apps.grupoice.com/CenceWeb/documentos/1/1007/98/"
+               "RESOL-CRIE-44-2023_ESTABLECER_EFECTOS_PLANIFICAC_GENERAC_Y_TRANSMIS_"
+               "REGIONAL_VALORES_COSTO_ENERGA_NO_SUMINISTRADA.pdf")
 
 
 # --------------------------------------------------------------------------
@@ -35,7 +38,7 @@ FUENTE_CRIE = ("https://www.enteoperador.org/archivos/download/"
 # La CRIE no pone un solo precio: la energia que falta se reparte en tramos
 # segun que tan hondo es el deficit respecto de la demanda. Igual que en los
 # modelos de planificacion, cada tramo se cobra a su precio: si un dia falta
-# el 7 % de la demanda, el primer 5 % se paga a 466 y el 2 % restante a 870.
+# el 7 % de la demanda, el primer 5 % se paga a 508 y el 2 % restante a 1,110.
 
 def costo_crie_escalonado(ens_mwh, demanda_mwh):
     """USD de un dia. demanda_mwh = energia servida + ENS."""

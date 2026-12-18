@@ -137,12 +137,13 @@ El tablero le pone precio a cada MWh no suministrado con dos valores oficiales:
 | Valor | USD/MWh | Fuente |
 |---|---|---|
 | Regulatorio de Honduras | **325** | CREE, Reglamento de Tarifas (2019), primer cálculo tarifario; citado en el [Informe del Plan Quinquenal de Negocios 2026-2030](https://www.cree.gob.hn/wp-content/uploads/2026/08/Informe-De-Plan-Quinquenal-de-Negocios-2026-2030.pdf), p. 21 |
-| Regional (MER), escalonado | **466 a 2,056** | CRIE, Resolución CRIE-34-2018, escalones según la profundidad del déficit; citado en el [Planeamiento Operativo de América Central 2023-2024](https://www.enteoperador.org/archivos/download/Informe_Planeamiento_Operativo_2023-2024-Actualizacion_enero-2023.pdf) del EOR, tabla 5 |
+| Regional (MER), escalonado | **508 a 2,445** | CRIE, [Resolución CRIE-44-2023](https://apps.grupoice.com/CenceWeb/documentos/1/1007/98/RESOL-CRIE-44-2023_ESTABLECER_EFECTOS_PLANIFICAC_GENERAC_Y_TRANSMIS_REGIONAL_VALORES_COSTO_ENERGA_NO_SUMINISTRADA.pdf) (diciembre 2023), escalones según la profundidad del déficit. Reemplaza la CRIE-34-2018 (466 a 2,056). La misma resolución calcula para Honduras 485 / 1,117 / 1,574 / 2,143 |
+| Antiguo valor regional del EOR | 1,500 | Valor único anterior a 2018, citado en el Reglamento para el Cálculo de Tarifas Provisionales (2016). Ya no está vigente; no se usa |
 
 El costo CRIE se calcula por tramos para cada día: la ENS se compara con la
 demanda de energía del día (producción bruta de la página 2 del informe más la
-ENS) y se cobra hasta el 5 % de la demanda a 466 USD/MWh, del 5 % al 10 % a
-870, del 10 % al 30 % a 1,216 y más allá a 2,056. Cuando la producción del
+ENS) y se cobra hasta el 5 % de la demanda a 508 USD/MWh, del 5 % al 10 % a
+1,110, del 10 % al 30 % a 1,570 y más allá a 2,445. Cuando la producción del
 informe falta o no cuadra con la demanda pico, se estima con la demanda pico y
 el factor de carga típico. Al usar el día completo y no la hora, el cálculo
 tiende a quedarse corto en las horas pico. Es el costo estimado que sufren los usuarios por quedarse sin
