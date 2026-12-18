@@ -1230,12 +1230,17 @@ const mediana = a => { if(!a.length) return null; const b = a.slice().sort((x,y)
 function barrasLinea(cont, filas, modo){
   if(!filas.length){ cont.innerHTML = '<p class="vacio">Sin datos en el rango.</p>'; return; }
   const {w,h} = marco(cont, 270);
-  const pL=56, pR=52, pT=14, pB=36, ah=h-pT-pB, aw=w-pL-pR;
+  const pL=56, pR=52, pT=30, pB=36, ah=h-pT-pB, aw=w-pL-pR;
   const banda = aw/filas.length, bw = Math.max(3, Math.min(36, banda*0.6));
-  const topeB = techo(Math.max(1, ...filas.map(f=>f.b))), topeL = techo(Math.max(1, ...filas.map(f=>f.l||0)));
+  // tope "redondo" y divisible en 4 marcas limpias (1, 2, 2.5 o 5 x 10^k por marca)
+  const topeLimpio = v => { if(v <= 0) return 4; const paso = v/4, p = 10 ** Math.floor(Math.log10(paso));
+    return 4 * p * [1, 2, 2.5, 5, 10].find(m => m*p >= paso); };
+  const topeB = topeLimpio(Math.max(...filas.map(f=>f.b))), topeL = topeLimpio(Math.max(...filas.map(f=>f.l||0)));
   const yB = v => pT + ah - (v/topeB)*ah, yL = v => pT + ah - (v/topeL)*ah;
   const linea = tinta("--line"), ink3 = tinta("--ink-3"), cB = tinta("--s4"), cL = tinta("--s2");
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Generacion fuera y deficit">`;
+  s += `<text x="${pL-8}" y="12" text-anchor="end" font-size="10.5" font-weight="700" fill="${cB}">MWh</text>`
+     + `<text x="${w-pR+8}" y="12" font-size="10.5" font-weight="700" fill="${cL}">MW</text>`;
   for(let i=0;i<=4;i++){
     const yy = pT + ah - ah*i/4;
     s += `<line x1="${pL}" y1="${yy}" x2="${w-pR}" y2="${yy}" stroke="${linea}"/>`;
