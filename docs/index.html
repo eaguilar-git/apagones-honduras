@@ -262,8 +262,7 @@ footer a{color:var(--ink-2)}
     <div class="presets">
       <button class="btn" data-preset="30">30 dias</button>
       <button class="btn" data-preset="90">90 dias</button>
-      <button class="btn" data-preset="anio">2026</button>
-      <button class="btn" data-preset="todo" aria-pressed="true">Todo</button>
+      <button class="btn" data-preset="anio" id="btn-anio">Este año</button>
     </div>
   </div>
   <div class="campo crece"><label for="buscar">Buscar</label>
@@ -1388,10 +1387,15 @@ document.querySelectorAll("[data-tipo]").forEach(b =>
 document.querySelectorAll("[data-zona]").forEach(b =>
   b.addEventListener("click", () => alternar(b, st.zonas, b.dataset.zona)));
 
+// el boton del año toma el año del dato mas reciente: en 2027 dira 2027
+$("#btn-anio").textContent = ULTIMA.slice(0,4);
 document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+  const yaActivo = b.getAttribute("aria-pressed") === "true";
   document.querySelectorAll("[data-preset]").forEach(o => o.setAttribute("aria-pressed","false"));
-  b.setAttribute("aria-pressed","true");
   const p = b.dataset.preset;
+  // un segundo clic sobre el mismo boton vuelve a todo el historial
+  if(yaActivo){ fijarRango(PRIMERA, ULTIMA); return; }
+  b.setAttribute("aria-pressed","true");
   if(p==="todo") fijarRango(PRIMERA, ULTIMA);
   else if(p==="anio") fijarRango(ULTIMA.slice(0,4)+"-01-01" < PRIMERA ? PRIMERA : ULTIMA.slice(0,4)+"-01-01", ULTIMA);
   else fijarRango(menos(+p), ULTIMA);
@@ -1413,7 +1417,7 @@ $("#limpiar").addEventListener("click", () => {
   $("#buscar").value = "";
   document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed","false"));
   document.querySelectorAll("[data-preset]").forEach(o =>
-    o.setAttribute("aria-pressed", String(o.dataset.preset==="todo")));
+    o.setAttribute("aria-pressed", "false"));
   fijarRango(PRIMERA, ULTIMA);
 });
 $("#chips-cf").insertAdjacentHTML("beforeend", (D.causas_fisicas||[]).map(c =>
