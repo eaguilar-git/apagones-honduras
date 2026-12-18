@@ -495,6 +495,11 @@ tbody tr:hover{background:var(--panel-2)}
 .cj-cifras dt{margin-top:3px; font-size:11px; color:var(--ink-3); font-weight:600; line-height:1.3}
 .cj-texto{margin:0; font-size:14px; line-height:1.55; color:var(--ink-2)}
 .cj-texto b{color:var(--ink); font-weight:700}
+.fondo{margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:12px}
+.fondo li{font-size:14px; line-height:1.5; color:var(--ink-2); padding-left:14px; position:relative}
+.fondo li::before{content:""; position:absolute; left:0; top:.62em; width:6px; height:6px; background:var(--rojo)}
+.fondo b{color:var(--ink); font-weight:700}
+.fondo li > b:first-child{display:block; font-family:Outfit,system-ui,sans-serif; font-size:15px; font-weight:600; margin-bottom:1px}
 .cj-sub{margin:10px 0 -6px; font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--rojo)}
 .plegable > summary{list-style:none; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
   font-size:13px; font-weight:600; color:var(--ink); background:var(--panel-2); border-radius:8px;
@@ -734,6 +739,8 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   <p class="cj-titular" id="h-resumen"></p>
   <dl class="cj-cifras" id="cj-cifras"></dl>
   <p class="cj-texto" id="alerta-txt"></p>
+  <h3 class="cj-sub">Por qué pasa</h3>
+  <ul class="fondo" id="fondo"></ul>
   <h3 class="cj-sub">Hallazgos</h3>
   <ol class="hallazgos" id="hallazgos"></ol>
 </aside>
@@ -1501,6 +1508,54 @@ function hallazgos(ds, ev){
         : "No hubo racionamiento por déficit de generación en este rango.";
   H.datos = `${nf(ev.length)} eventos en el rango, con su descripción original del CND.`;
   Object.entries(H).forEach(([k,v]) => { const el = $("#h-"+k); if(el) el.innerHTML = v; });
+  /* causas de fondo: lo que dicen los textos del CND y la indisponibilidad de generacion */
+  const F = [], mesesTop = xs => { const c = {}; xs.forEach(f => c[f.slice(5,7)] = (c[f.slice(5,7)]||0) + 1);
+    return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([m]) => MESES[+m-1]).join(" y "); };
+  // 1. transformadores saturados
+  const sob = ev.filter(e => /criterios/i.test(e.tp) && /sobrecarga/i.test(e.tx||""));
+  if(sob.length >= 3){
+    const porT = {};
+    sob.forEach(e => new Set([...(e.tx||"").matchAll(/\b([A-Z]{2,4})\s?(T\d{3})\b/g)].map(m => m[1]+" "+m[2])).forEach(t => porT[t] = (porT[t]||0) + 1));
+    const top = Object.entries(porT).sort((a,b)=>b[1]-a[1]).slice(0,4);
+    const hs = sob.map(e => parseInt(e.hi,10)).filter(h => h>=0), noc = hs.filter(h => h>=17 && h<=22).length;
+    F.push(`<b>Transformadores al límite</b>${nf(sob.length)} de los ${nf(ev.length)} eventos (${pc(sob.length, ev.length)}) son cortes de carga hechos a propósito para que un transformador no se sobrecargue.`
+      + (top.length ? ` Se repiten en ${top.map(([t,n]) => `${esc((D.subestaciones[t.split(" ")[0]]||{}).nombre || t.split(" ")[0])} (${t.split(" ")[1]}, ${n})`).join(", ")}.` : "")
+      + (hs.length ? ` El ${pc(noc, hs.length)} empieza entre las 17:00 y las 22:59, cuando sube la demanda, y se concentran en ${mesesTop(sob.map(e=>e.f))}.` : "")
+      + ` Es falta de capacidad de transformación, no fallas.`);
+  }
+  // 2. generacion fuera de servicio
+  if(D.ind && D.ind.r && ds.length){
+    const idx = new Map(D.dias.map((d,i) => [d.f, i])), enRango = new Set(ds.map(d => idx.get(d.f)));
+    const diasDef = new Set(ds.filter(d => (d.g||0) > 0).map(d => idx.get(d.f)));
+    const porDia = {}, porTipo = {};
+    D.ind.r.forEach(([di,ui,mw,ti]) => { if(!enRango.has(di)) return; porDia[di] = (porDia[di]||0) + mw; porTipo[ti] = (porTipo[ti]||0) + mw; });
+    const tot = Object.values(porDia).reduce((a,b)=>a+b,0), prom = tot / ds.length;
+    const conDef = [...diasDef].map(i => porDia[i]||0), resto = ds.map(d => idx.get(d.f)).filter(i => !diasDef.has(i)).map(i => porDia[i]||0);
+    const avg = xs => xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : 0;
+    const nuevos = ["Incumplimiento de fecha de entrega", "Fin de contrato / PPA"].map(t => D.ind.t.indexOf(t)).reduce((a,i) => a + (porTipo[i]||0), 0);
+    const fallaI = D.ind.t.indexOf("Falla");
+    if(prom > 0) F.push(`<b>Generación fuera de servicio</b>En promedio había ${nf(prom)} MW de generación indisponible cada día, ${pc(porTipo[fallaI]||0, tot)} por falla.`
+      + (conDef.length && resto.length ? ` En los ${nf(conDef.length)} días con racionamiento por déficit eran ${nf(avg(conDef))} MW, contra ${nf(avg(resto))} MW el resto de días.` : "")
+      + (nuevos > 0 ? ` Un ${pc(nuevos, tot)} es capacidad que no llegó: plantas nuevas atrasadas o contratos vencidos.` : ""));
+  }
+  // 3. combustible
+  const comb = ev.filter(e => /combustible/i.test(e.tx||""));
+  if(comb.length){
+    const plantas = [...new Set(comb.map(e => ((e.tx||"").match(/planta\s+([A-ZÁÉÍÓÚ][\wáéíóúñ]*(?:\s+[A-ZÁÉÍÓÚ][\wáéíóúñ]*){0,4})/)||[])[1]).filter(Boolean))].slice(0,3);
+    F.push(`<b>Plantas sin combustible</b>${nf(comb.length)} eventos ocurrieron porque una planta térmica se quedó sin combustible${plantas.length ? ` (${plantas.map(esc).join("; ")})` : ""}.`);
+  }
+  // 4. fallas en la red: causa fisica
+  const fr = ev.filter(e => /transmisi|transformador/i.test(e.tp) && !/criterios/i.test(e.tp));
+  const conCf = fr.filter(e => (e.cf||[]).length), cfc = {};
+  conCf.forEach(e => e.cf.forEach(c => cfc[c] = (cfc[c]||0) + 1));
+  const cfTop = Object.entries(cfc).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  if(fr.length) F.push(`<b>Fallas en líneas y transformadores</b>${nf(fr.length)} eventos son fallas de la red.`
+    + (cfTop.length ? ` Solo ${nf(conCf.length)} dicen la causa física; entre esos dominan ${cfTop.map(([c,n]) => `${c.toLowerCase()} (${n})`).join(", ")}.` : " El CND casi nunca dice la causa física.")
+    + (cfc["Incendio o quema"] ? ` Las quemas pesan en la temporada seca.` : ""));
+  // 5. interconexion regional
+  const reg = ev.filter(e => /interconexi/i.test(e.tp));
+  if(reg.length) F.push(`<b>Problemas que vienen de la región</b>${nf(reg.length)} eventos empezaron en la interconexión con los países vecinos y desconectaron ${nf(reg.reduce((a,e)=>a+(e.mw||0),0))} MW en total.`);
+  $("#fondo").innerHTML = F.length ? F.map(x => `<li>${x}</li>`).join("") : "<li>No hay suficientes eventos en este rango para explicar las causas.</li>";
   const items = [["donde","--s2"],["porque","--s1"],["cuando","--s3"],["gen","--s4"]].filter(([k]) => H[k]);
   const nombres = {donde:"Dónde falla", porque:"Por qué", cuando:"Cuándo", gen:"Generación"};
   $("#hallazgos").innerHTML = items.map(([k,c]) => `<li style="--c:var(${c})"><a href="#sec-${k}" data-ir="${k}"><small>${nombres[k]} →</small><span>${H[k]}</span></a></li>`).join("");
