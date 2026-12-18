@@ -343,12 +343,17 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .bloque-h{margin:0; font-family:Outfit,system-ui,sans-serif; font-size:clamp(19px,2.2vw,25px); font-weight:600;
   line-height:1.25; color:var(--ink); max-width:62ch}
 .bloque-h:empty{display:none}
-.hallazgos{margin:0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px}
-.hallazgos li{background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--c,var(--rojo)); border-radius:10px}
-.hallazgos a{display:block; padding:13px 15px; color:var(--ink); text-decoration:none; font-size:14.5px; line-height:1.4}
-.hallazgos a:hover{background:var(--panel-2)}
-.hallazgos b{font-weight:700}
-.hallazgos small{display:block; margin-top:6px; font-size:11.5px; color:var(--ink-3); font-weight:600}
+.hallazgos{margin:0; padding:0; list-style:none; counter-reset:hz; border-top:2px solid var(--ink)}
+.hallazgos li{counter-increment:hz; border-bottom:1px solid var(--line)}
+.hallazgos a{display:grid; grid-template-columns:34px 1fr; column-gap:10px; padding:14px 2px 15px;
+  color:var(--ink); text-decoration:none; font-size:14.5px; line-height:1.45}
+.hallazgos a::before{content:counter(hz, decimal-leading-zero); grid-column:1; grid-row:1 / 3; font:600 22px/1 Outfit,system-ui,sans-serif;
+  color:var(--c,var(--rojo)); padding-top:2px}
+.hallazgos span{grid-column:2}
+.hallazgos small{grid-column:2; display:block; margin-bottom:3px; font-size:10.5px; font-weight:700; letter-spacing:.1em;
+  text-transform:uppercase; color:var(--ink-3)}
+.hallazgos a:hover small{color:var(--ink)}
+.hallazgos a:hover{background:linear-gradient(90deg, var(--panel-2), transparent)}
 .filtros-dd.pegado{box-shadow:0 8px 14px -12px rgba(0,0,0,.35)}
 .dd{position:relative}
 .dd summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px;
@@ -479,10 +484,17 @@ tbody tr:hover{background:var(--panel-2)}
 .cajon-x{border:0; background:var(--panel-2); color:var(--ink); width:34px; height:34px; border-radius:50%;
   font-size:22px; line-height:1; cursor:pointer}
 .cajon-x:hover{background:var(--line)}
-.cajon .bloque-h{font-size:21px}
-.cajon .alerta{flex-direction:column; gap:6px}
-.cajon-sub{margin:4px 0 0; font-size:12px; color:var(--ink-3); font-weight:600}
-.cajon .hallazgos{grid-template-columns:1fr}
+.cj-filtros{margin:0; font-size:12px; color:var(--ink-3); line-height:1.5}
+.cj-filtros b{color:var(--ink-2); font-weight:700}
+.cj-titular{margin:0; font:600 22px/1.25 Outfit,system-ui,sans-serif; color:var(--ink); text-wrap:balance}
+.cj-cifras{margin:4px 0 0; display:grid; grid-template-columns:repeat(3,1fr); border-top:1px solid var(--line); border-bottom:1px solid var(--line)}
+.cj-cifras div{padding:11px 10px 10px 0}
+.cj-cifras div + div{padding-left:12px; border-left:1px solid var(--line)}
+.cj-cifras dd{margin:0; font:600 21px/1.1 Outfit,system-ui,sans-serif; color:var(--ink); font-variant-numeric:tabular-nums}
+.cj-cifras dt{margin-top:3px; font-size:11px; color:var(--ink-3); font-weight:600; line-height:1.3}
+.cj-texto{margin:0; font-size:14px; line-height:1.55; color:var(--ink-2)}
+.cj-texto b{color:var(--ink); font-weight:700}
+.cj-sub{margin:10px 0 -6px; font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--rojo)}
 .plegable > summary{list-style:none; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
   font-size:13px; font-weight:600; color:var(--ink); background:var(--panel-2); border-radius:8px;
   padding:9px 14px; min-height:38px; user-select:none}
@@ -717,12 +729,11 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
     <h2 class="bloque-t" id="cajon-t">Resumen</h2>
     <button type="button" class="cajon-x" aria-label="Cerrar resumen">×</button>
   </div>
-  <p class="bloque-h" id="h-resumen"></p>
-  <section class="alerta">
-    <span class="marca">Causa dominante</span>
-    <p id="alerta-txt"></p>
-  </section>
-  <p class="cajon-sub">Hallazgos del rango filtrado. Toca uno para ir a su sección.</p>
+  <p class="cj-filtros" id="cj-filtros"></p>
+  <p class="cj-titular" id="h-resumen"></p>
+  <dl class="cj-cifras" id="cj-cifras"></dl>
+  <p class="cj-texto" id="alerta-txt"></p>
+  <h3 class="cj-sub">Hallazgos</h3>
   <ol class="hallazgos" id="hallazgos"></ol>
 </aside>
 
@@ -1125,7 +1136,7 @@ function porBucket(ds, modo){
   return [...m.values()].sort((x,y)=>x.k<y.k?-1:1);
 }
 const SERIES_ENS = [
-  {nombre:"Fallas de transmision y distribucion", color:"--s1", campo:"td"},
+  {nombre:"Fallas de transmisión y distribución", color:"--s1", campo:"td"},
   {nombre:"Criterios de calidad y seguridad", color:"--s2", campo:"c"},
   {nombre:"Déficit de generación", color:"--s4", campo:"g"},
 ];
@@ -1451,8 +1462,16 @@ function hallazgos(ds, ev){
   const pc = (x, y) => y ? nf(100*x/y, 0) + "%" : "—";
   const H = {};
   // resumen
-  const causas = [["fallas de transmisión y distribución", T.td], ["criterios de calidad y seguridad", T.c], ["déficit de generación", T.g]].sort((a,b)=>b[1]-a[1]);
-  H.resumen = T.t ? `El ${pc(causas[0][1], T.t)} de la energía no suministrada viene de ${causas[0][0]}.` : "";
+  const act = st.tipos.size ? new Set([...st.tipos].map(ENS_DE_TIPO)) : new Set([0,1,2]);
+  const soloEv = st.zonas.size || st.ses.size || st.kv.size || st.dur || st.cf.size || st.q;
+  const causas = [["fallas de transmisión y distribución", T.td, 0], ["criterios de calidad y seguridad", T.c, 1], ["déficit de generación", T.g, 2]];
+  const enAct = causas.filter(c => act.has(c[2])), ensAct = enAct.reduce((a,c)=>a+c[1],0);
+  const topC = [...enAct].sort((a,b)=>b[1]-a[1])[0];
+  const mwEv = ev.reduce((a,e)=>a+(e.mw||0),0);
+  H.resumen = !ds.length ? "No hay informes en este rango."
+    : soloEv ? (ev.length ? `${nf(ev.length)} eventos coinciden con los filtros, con ${nf(mwEv)} MW desconectados en total.` : "Ningún evento coincide con estos filtros.")
+    : act.size < 3 ? `${topC[0][0].toUpperCase() + topC[0].slice(1)}${enAct.length > 1 ? " y otras causas filtradas" : ""}: ${nf(ensAct)} MWh sin servir, el ${pc(ensAct, T.t)} de toda la energía no suministrada.`
+    : T.t ? `El ${pc(topC[1], T.t)} de la energía no suministrada viene de ${topC[0]}.` : "";
   // donde
   const porSe = {}; ev.forEach(e => (e.se_cods||[]).forEach(c => porSe[c] = (porSe[c]||0) + 1));
   const topSe = Object.entries(porSe).sort((a,b)=>b[1]-a[1])[0];
@@ -1480,7 +1499,7 @@ function hallazgos(ds, ev){
   Object.entries(H).forEach(([k,v]) => { const el = $("#h-"+k); if(el) el.innerHTML = v; });
   const items = [["donde","--s2"],["porque","--s1"],["cuando","--s3"],["gen","--s4"]].filter(([k]) => H[k]);
   const nombres = {donde:"Dónde falla", porque:"Por qué", cuando:"Cuándo", gen:"Generación"};
-  $("#hallazgos").innerHTML = items.map(([k,c]) => `<li style="--c:var(${c})"><a href="#sec-${k}" data-ir="${k}">${H[k]}<small>${nombres[k]} →</small></a></li>`).join("");
+  $("#hallazgos").innerHTML = items.map(([k,c]) => `<li style="--c:var(${c})"><a href="#sec-${k}" data-ir="${k}"><small>${nombres[k]} →</small><span>${H[k]}</span></a></li>`).join("");
 }
 
 function render(){
@@ -1518,25 +1537,37 @@ function render(){
      <span class="un">${un}</span></div>`).join("");
 
   /* alerta */
-  const tot = SERIES_ENS.map((s,j) => buckets.reduce((a,b)=>a+b.vals[j],0));
+  const tot = SERIES_ENS.map((s,j) => activas.has(j) ? buckets.reduce((a,b)=>a+b.vals[j],0) : 0);
   const suma = tot.reduce((a,b)=>a+b,0);
   const iMax = tot.indexOf(Math.max(...tot));
   const porTipo = conteo(ev, e=>e.tp);
   let txt;
   if(!ds.length){ txt = "No hay informes en el rango seleccionado."; }
   else {
-    txt = `En los <b>${ds.length} dias</b> entre ${fechaCorta(st.desde)} y ${fechaCorta(st.hasta)}
-      el sistema dejo de servir <b>${nf(ensTot)} MWh</b>.
-      La causa dominante es <b>${SERIES_ENS[iMax].nombre.toLowerCase()}</b>,
-      con ${nf(tot[iMax])} MWh &mdash; el <b>${nf(suma?100*tot[iMax]/suma:0,1)}%</b> del total.`;
+    const queEns = activas.size < 3 ? ` por ${[...activas].sort().map(j => SERIES_ENS[j].nombre.toLowerCase()).join(" y ")}` : "";
+    txt = `En los <b>${ds.length} días</b> entre ${fechaCorta(st.desde)} y ${fechaCorta(st.hasta)}
+      el sistema dejó de servir <b>${nf(ensTot)} MWh</b>${queEns}${soloEventos ? " en todo el país (la energía no se reporta por zona ni línea)" : ""}.`;
+    if(activas.size > 1) txt += ` La causa dominante es <b>${SERIES_ENS[iMax].nombre.toLowerCase()}</b>,
+      con ${nf(tot[iMax])} MWh, el <b>${nf(suma?100*tot[iMax]/suma:0,1)}%</b>.`;
     txt += ` Con la metodología escalonada de la CRIE esa energía le costó a los usuarios
       unos <b>USD ${nf(cxTot/1e6,1)} M</b>; al precio regulatorio de la CREE
       (USD ${nf(CENS.cree)}/MWh) serían USD ${nf(ensTot*CENS.cree/1e6,1)} M. El día más
       hondo faltó el ${nf(prMax,1)}% de la demanda.`;
-    if(porTipo.length) txt += ` De los ${ev.length} eventos descritos, el mas frecuente fue
+    if(porTipo.length) txt += ` De los ${ev.length} eventos ${soloEventos ? "que coinciden con los filtros" : "descritos"}, el más frecuente fue
       <b>${esc(porTipo[0].k.toLowerCase())}</b> (${porTipo[0].n} veces).`;
   }
   $("#alerta-txt").innerHTML = txt;
+  const mwTot = ev.reduce((a,e)=>a+(e.mw||0),0);
+  $("#cj-cifras").innerHTML = [
+    soloEventos ? [nf(mwTot), "MW desconectados en estos eventos"] : [nf(ensTot), "MWh sin servir" + (activas.size < 3 ? " (causa filtrada)" : "")],
+    soloEventos ? [nf(ensTot), "MWh sin servir en todo el país"] : ["$" + nf(cxTot/1e6,1) + " M", "costo para usuarios (CRIE)"],
+    [nf(ev.length), "eventos"]].map(([v,t]) => `<div><dd>${v}</dd><dt>${t}</dt></div>`).join("");
+  if(typeof resumirDD === "function") resumirDD();
+  { const partes = [`<b>${fechaCorta(st.desde)} – ${fechaCorta(st.hasta)}</b>`];
+    document.querySelectorAll(".filtros-dd .dd").forEach(d => { const v = d.querySelector(".dd-v");
+      if(v && v.textContent !== v.dataset.todo) partes.push(`${esc(d.querySelector(".dd-et").textContent)}: <b>${esc(v.textContent)}</b>`); });
+    if(st.q) partes.push(`Búsqueda: <b>${esc(st.q)}</b>`);
+    $("#cj-filtros").innerHTML = (partes.length > 1 ? "Con filtros · " : "Sin filtros · ") + partes.join(" · "); }
 
   /* grafico ENS: el filtro de causa elige cuales de las tres categorias se ven */
   const idx = [0,1,2].filter(j => activas.has(j));
