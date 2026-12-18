@@ -222,6 +222,18 @@ tbody tr:hover{background:var(--panel-2)}
   display:inline-grid; place-items:center; margin-left:7px; vertical-align:2px}
 .info:hover,.info:focus-visible{border-color:var(--ink); color:var(--ink); outline:none}
 .tip.ancho{max-width:340px; white-space:normal; line-height:1.45}
+.plegable > summary{list-style:none; cursor:pointer; display:inline-flex; align-items:center; gap:8px;
+  font-size:13px; font-weight:600; color:var(--ink); background:var(--panel-2); border-radius:8px;
+  padding:9px 14px; min-height:38px; user-select:none}
+.plegable > summary::-webkit-details-marker{display:none}
+.plegable > summary::before{content:""; width:7px; height:7px; border-right:1.6px solid currentColor;
+  border-bottom:1.6px solid currentColor; transform:rotate(-45deg); transition:transform .15s}
+.plegable[open] > summary::before{transform:rotate(45deg)}
+.plegable > summary:hover{background:var(--line)}
+.plegable > summary:focus-visible{outline:2px solid var(--s1); outline-offset:2px}
+.plegable .cerrar, .plegable[open] .abrir{display:none}
+.plegable[open] .cerrar{display:inline}
+.plegable[open] > summary{margin-bottom:12px}
 .tip{position:fixed; z-index:60; pointer-events:none; background:var(--ink);
   color:var(--ground); border-radius:7px; padding:8px 11px; font-size:12px;
   line-height:1.45; box-shadow:0 6px 22px -8px rgba(0,0,0,.5); max-width:280px}
@@ -435,7 +447,10 @@ footer a{color:var(--ink-2)}
   <header><h2>Detalle de eventos</h2>
     <div class="presets"><span class="pista" id="conteo-tabla" style="align-self:center"></span>
     <button class="btn" id="csv">Descargar CSV</button></div></header>
-  <div class="scroll-x"><table id="tabla"></table></div>
+  <details class="plegable" id="pleg-tabla">
+    <summary><span class="abrir">Mostrar la tabla de eventos</span><span class="cerrar">Ocultar la tabla</span></summary>
+    <div class="scroll-x"><table id="tabla"></table></div>
+  </details>
 </section>
 </section>
 
