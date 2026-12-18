@@ -1428,16 +1428,21 @@ function render(){
 
   $("#actualizado").textContent = D.actualizado;
 
-  /* KPIs */
-  const ensTot = ds.reduce((a,d)=>a+(d.t||0),0);
-  const cxTot = ds.reduce((a,d)=>a+(d.cx||0),0);
+  /* KPIs: la ENS sigue al filtro de causa (sus tres categorias); el costo CRIE
+     del dia se reparte en proporcion a la parte seleccionada */
+  const activas = st.tipos.size ? new Set([...st.tipos].map(ENS_DE_TIPO)) : new Set([0,1,2]);
+  const parte = d => [d.td||0, d.c||0, d.g||0].reduce((t,v,j) => t + (activas.has(j) ? v : 0), 0);
+  const ensTot = ds.reduce((a,d)=>a+parte(d),0);
+  const cxTot = ds.reduce((a,d)=>a+(d.t ? (d.cx||0)*parte(d)/d.t : 0),0);
+  const soloEventos = st.zonas.size || st.ses.size || st.kv.size || st.dur || st.cf.size || st.q;
+  const unEns = soloEventos ? "MWh · total del país, no filtra por zona ni línea" : "MWh";
   const prMax = ds.reduce((a,d)=>Math.max(a, d.pr||0),0);
   const horas = ev.reduce((a,e)=>a+(e.h||0),0);
   const mayor = ev.reduce((a,e)=>Math.max(a, e.mw||0), 0);
   const mars = ds.map(d=>d.mar).filter(v=>v!=null);
   const marMin = mars.length ? Math.min(...mars) : null;
   const tiles = [
-    ["Energia no suministrada", nf(ensTot), "MWh"],
+    ["Energia no suministrada", nf(ensTot), unEns],
     ["Promedio por dia", nf(ds.length ? ensTot/ds.length : 0), "MWh"],
     ["Eventos de apagon", nf(ev.length), ds.length+" dias con informe"],
     ["Horas de interrupcion", nf(horas,1), "suma de eventos"],
@@ -1473,7 +1478,6 @@ function render(){
   $("#alerta-txt").innerHTML = txt;
 
   /* grafico ENS: el filtro de causa elige cuales de las tres categorias se ven */
-  const activas = st.tipos.size ? new Set([...st.tipos].map(ENS_DE_TIPO)) : new Set([0,1,2]);
   const idx = [0,1,2].filter(j => activas.has(j));
   const serVis = idx.map(j => SERIES_ENS[j]);
   const bVis = buckets.map(b => ({...b, vals: idx.map(j => b.vals[j]), total: idx.reduce((t,j) => t + b.vals[j], 0)}));
