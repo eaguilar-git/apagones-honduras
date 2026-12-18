@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from costo_ens import (CENS_CREE, CENS_CRIE, CRIE_ESCALONES, FUENTE_CREE, FUENTE_CRIE,
+from costo_ens import (CENS_CREE, CENS_CRIE, CENS_IMPREVISTO, CRIE_ESCALONES, FUENTE_CREE, FUENTE_CRIE,
                        costo_crie_escalonado, demanda_diaria)
 from extraer_ens_cnd import valores_de_carga
 from ubicar_subestaciones import indice_ubicaciones
@@ -233,7 +233,7 @@ def construir_datos():
             "red": red,
             "ind": cargar_indisponibilidades(x, [di["f"] for di in dias]),
             "causas_fisicas": [n for n, _ in CAUSAS_FISICAS],
-            "cens": {"cree": CENS_CREE, "crie": CENS_CRIE,
+            "cens": {"cree": CENS_CREE, "crie": CENS_CRIE, "imp": CENS_IMPREVISTO,
                      "escalones": [[t * 100, v] for t, v in CRIE_ESCALONES],
                      "url_cree": FUENTE_CREE, "url_crie": FUENTE_CRIE},
             "subestaciones": {k: v for k, v in subestaciones.items()
@@ -409,6 +409,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .kpi .vl{font-family:"Outfit",sans-serif; font-size:27px; font-weight:700; letter-spacing:-.02em; line-height:1.15; white-space:nowrap}
 .kpi.costo{background:linear-gradient(0deg, color-mix(in srgb, var(--oro) 16%, var(--panel)), var(--panel))}
 .kpi.costo .vl{color:var(--rojo)}
+@media (min-width:900px){.kpis{grid-template-columns:repeat(6,1fr)} .kpi.costo{grid-column:span 2}}
 :root[data-theme="dark"] .kpi.costo .vl{color:var(--s2)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kpi.costo .vl{color:var(--s2)}}
 .kpi .un{font-size:11px; color:var(--ink-3); font-weight:500}
@@ -746,7 +747,10 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   USD 508/MWh, del 5% al 10% a 1,110, del 10% al 30% a 1,570 y más allá a 2,445. Al usar el
   día completo y no la hora, el escalonado tiende a quedarse corto en las horas pico.
   <b>CREE:</b> <a href="__URL_CREE__">USD __CREE__/MWh</a>, el valor regulatorio de
-  Honduras. Ambos son el costo estimado para los usuarios, no una pérdida contable de la ENEE.</p>
+  Honduras. <b>Corte imprevisto:</b> USD 2,143/MWh, el cuarto bloque que la misma resolución CRIE-44-2023
+  calcula para Honduras y que describe como un corte de suministro imprevisto; como casi todos los
+  eventos del CND son fallas no programadas, es el techo del rango. Los tres son el costo estimado
+  para los usuarios, no una pérdida contable de la ENEE.</p>
   Mapas: departamentos de geoBoundaries; subestaciones y trazados de líneas de OpenStreetMap
   (© colaboradores de OpenStreetMap, ODbL) donde están mapeados; líneas del PERT 2026-2035 (ENEE).
   Fuente: informes diarios del Centro Nacional de Despacho (ENEE). La energia no
@@ -1530,6 +1534,7 @@ function render(){
     ["Margen minimo de reserva", marMin==null?"—":nf(marMin), "MW en punta nocturna"],
     ["Costo ENS · CRIE", "$" + nf(cxTot/1e6,1) + " M", "USD, escalonado (prom. " + nf(ensTot ? cxTot/ensTot : 0) + "/MWh)"],
     ["Costo ENS · CREE", "$" + nf(ensTot*CENS.cree/1e6,1) + " M", "USD, a " + nf(CENS.cree) + "/MWh"],
+    ["Costo · corte imprevisto", "$" + nf(ensTot*CENS.imp/1e6,1) + " M", "USD, a " + nf(CENS.imp) + "/MWh (CRIE, Honduras)"],
   ];
   $("#kpis").innerHTML = tiles.map(([et,vl,un],i) =>
     `<div class="kpi${i>=6 ? " costo" : ""}"><span class="et">${et}</span>
@@ -1551,7 +1556,8 @@ function render(){
       con ${nf(tot[iMax])} MWh, el <b>${nf(suma?100*tot[iMax]/suma:0,1)}%</b>.`;
     txt += ` Con la metodología escalonada de la CRIE esa energía le costó a los usuarios
       unos <b>USD ${nf(cxTot/1e6,1)} M</b>; al precio regulatorio de la CREE
-      (USD ${nf(CENS.cree)}/MWh) serían USD ${nf(ensTot*CENS.cree/1e6,1)} M. El día más
+      (USD ${nf(CENS.cree)}/MWh) serían USD ${nf(ensTot*CENS.cree/1e6,1)} M, y valorada toda como
+      corte imprevisto (USD ${nf(CENS.imp)}/MWh), USD ${nf(ensTot*CENS.imp/1e6,1)} M. El día más
       hondo faltó el ${nf(prMax,1)}% de la demanda.`;
     if(porTipo.length) txt += ` De los ${ev.length} eventos ${soloEventos ? "que coinciden con los filtros" : "descritos"}, el más frecuente fue
       <b>${esc(porTipo[0].k.toLowerCase())}</b> (${porTipo[0].n} veces).`;
@@ -1582,10 +1588,10 @@ function render(){
     : "Clasificación del propio CND. Es el total diario del país: responde a fechas, días y causa, no a zona, tensión ni subestación.";
   $("#tb-ens").innerHTML = `<table><thead><tr><th>Periodo</th>` +
     serVis.map(s=>`<th class="num">${s.nombre} (MWh)</th>`).join("") +
-    `<th class="num">Total</th><th class="num">Costo CRIE (USD M)</th><th class="num">Costo CREE (USD M)</th></tr></thead><tbody>` +
+    `<th class="num">Total</th><th class="num">Costo CRIE (USD M)</th><th class="num">Costo CREE (USD M)</th><th class="num">Corte imprevisto (USD M)</th></tr></thead><tbody>` +
     bVis.map(b=>`<tr><td class="cod">${esc(etiquetaBucket(b.k,modo))}</td>` +
       b.vals.map(v=>`<td class="num">${nf(v)}</td>`).join("") +
-      `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.cx/1e6,2)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
+      `<td class="num">${nf(b.total)}</td><td class="num">${nf(b.cx/1e6,2)}</td><td class="num">${nf(b.total*CENS.cree/1e6,2)}</td><td class="num">${nf(b.total*CENS.imp/1e6,2)}</td></tr>`).join("") + `</tbody></table>`;
 
   /* mapa */
   $("#vista-se").hidden = st.vista !== "se"; $("#vista-red").hidden = st.vista !== "red"; $("#vista-def").hidden = st.vista !== "def";

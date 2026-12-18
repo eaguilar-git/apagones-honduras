@@ -138,6 +138,7 @@ El tablero le pone precio a cada MWh no suministrado con dos valores oficiales:
 |---|---|---|
 | Regulatorio de Honduras | **325** | CREE, Reglamento de Tarifas (2019), primer cálculo tarifario; citado en el [Informe del Plan Quinquenal de Negocios 2026-2030](https://www.cree.gob.hn/wp-content/uploads/2026/08/Informe-De-Plan-Quinquenal-de-Negocios-2026-2030.pdf), p. 21 |
 | Regional (MER), escalonado | **508 a 2,445** | CRIE, [Resolución CRIE-44-2023](https://apps.grupoice.com/CenceWeb/documentos/1/1007/98/RESOL-CRIE-44-2023_ESTABLECER_EFECTOS_PLANIFICAC_GENERAC_Y_TRANSMIS_REGIONAL_VALORES_COSTO_ENERGA_NO_SUMINISTRADA.pdf) (diciembre 2023), escalones según la profundidad del déficit. Reemplaza la CRIE-34-2018 (466 a 2,056). La misma resolución calcula para Honduras 485 / 1,117 / 1,574 / 2,143 |
+| Corte imprevisto (Honduras) | **2,143** | Cuarto bloque de la misma CRIE-44-2023 para Honduras, el que la resolución describe como un corte de suministro imprevisto. Se muestra como escenario alto, porque casi todos los eventos del CND son fallas no programadas |
 | Antiguo valor regional del EOR | 1,500 | Valor único anterior a 2018, citado en el Reglamento para el Cálculo de Tarifas Provisionales (2016). Ya no está vigente; no se usa |
 
 El costo CRIE se calcula por tramos para cada día: la ENS se compara con la

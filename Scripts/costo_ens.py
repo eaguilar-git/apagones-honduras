@@ -23,6 +23,11 @@ sufren los usuarios por cada MWh que no recibieron.
 
 CENS_CREE = 325.0
 CENS_CRIE = 508.0
+# Escenario alto: corte imprevisto. La CRIE-44-2023 valora el cuarto bloque
+# ("la situacion mas ineficiente, es decir, un corte de suministro imprevisto")
+# en USD 2,143/MWh para Honduras (Tabla 14). La mayoria de los eventos del CND
+# son fallas no programadas, asi que este es el techo razonable del costo.
+CENS_IMPREVISTO = 2143.0
 CRIE_ESCALONES = [(0.05, 508.0), (0.10, 1110.0), (0.30, 1570.0), (1.00, 2445.0)]
 
 FUENTE_CREE = ("https://www.cree.gob.hn/wp-content/uploads/2026/08/"
