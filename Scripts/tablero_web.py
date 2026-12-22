@@ -183,6 +183,7 @@ def construir_datos():
         "c": limpio(r["ens_criterios_calidad_mwh"]),
         "g": limpio(r["ens_deficit_generacion_mwh"]),
         "dem": limpio(r["demanda_pico_noche_mw"]),
+        "e": limpio(r["dem_mwh"]),
         "mar": limpio(r["margen_reserva_noche_mw"]),
         "cx": round(r["cx"]), "pr": limpio(100 * (r["ens_total_mwh"] or 0) / r["dem_mwh"], 3),
     } for _, r in d.iterrows()]
@@ -409,7 +410,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .kpi .vl{font-family:"Outfit",sans-serif; font-size:27px; font-weight:700; letter-spacing:-.02em; line-height:1.15; white-space:nowrap}
 .kpi.costo{background:linear-gradient(0deg, color-mix(in srgb, var(--oro) 16%, var(--panel)), var(--panel))}
 .kpi.costo .vl{color:var(--rojo)}
-@media (min-width:900px){.kpis{grid-template-columns:repeat(7,1fr)} .kpi.costo{grid-column:span 2} .kpi.costo:nth-child(8){grid-column:span 3}}
+@media (min-width:900px){.kpis{grid-template-columns:repeat(8,1fr)} .kpi.costo{grid-column:span 3} .kpi.costo:nth-child(11){grid-column:span 2}}
 :root[data-theme="dark"] .kpi.costo .vl{color:var(--s2)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kpi.costo .vl{color:var(--s2)}}
 .kpi .un{font-size:11px; color:var(--ink-3); font-weight:500}
@@ -754,7 +755,10 @@ CUERPO = r"""<div class="marca-barra"><div class="dentro">
   USD 508/MWh, del 5% al 10% a 1,110, del 10% al 30% a 1,570 y más allá a 2,445. Al usar el
   día completo y no la hora, el escalonado tiende a quedarse corto en las horas pico.
   <b>CREE:</b> <a href="__URL_CREE__">USD __CREE__/MWh</a>, el valor regulatorio de
-  Honduras. <b>Corte imprevisto:</b> USD 2,143/MWh, el cuarto bloque que la misma resolución CRIE-44-2023
+  Honduras. <b>Horas sin luz por usuario:</b> la energía no suministrada dividida entre la carga media
+  del rango (demanda de energía ÷ horas). Es el tiempo equivalente en que todo el país habría estado sin
+  luz, suponiendo que los cortes se reparten en proporción al consumo; no cuenta clientes reales.
+  <b>Corte imprevisto:</b> USD 2,143/MWh, el cuarto bloque que la misma resolución CRIE-44-2023
   calcula para Honduras y que describe como un corte de suministro imprevisto; como casi todos los
   eventos del CND son fallas no programadas, es el techo del rango. Los tres son el costo estimado
   para los usuarios, no una pérdida contable de la ENEE.</p>
@@ -1597,6 +1601,10 @@ function render(){
   // antes que la de inicio en el informe (p. ej. "de 14:21 h a 14:11 h"), no apagones de un dia
   const dursEv = ev.map(e => e.h).filter(x => x > 0 && x < 23);
   const durProm = dursEv.length ? dursEv.reduce((a,b)=>a+b,0) / dursEv.length : null;
+  // horas sin luz por usuario (equivalente): ENS / carga media del rango. Supone que los
+  // cortes se reparten en proporcion al consumo, como el TIEPI; no cuenta clientes
+  const conE = ds.filter(d => d.e > 0), cargaMedia = conE.length ? conE.reduce((a,d)=>a+d.e,0) / (24*conE.length) : 0;
+  const hUsuario = cargaMedia ? ensTot / cargaMedia : null;
   const mayor = ev.reduce((a,e)=>Math.max(a, e.mw||0), 0);
   const mars = ds.map(d=>d.mar).filter(v=>v!=null);
   const marMin = mars.length ? Math.min(...mars) : null;
@@ -1605,6 +1613,7 @@ function render(){
     ["Promedio por dia", nf(ds.length ? ensTot/ds.length : 0), "MWh"],
     ["Eventos de apagon", nf(ev.length), ds.length+" dias con informe"],
     ["Horas de interrupcion", nf(horas,1), "suma de eventos"],
+    ["Horas sin luz por usuario", hUsuario == null ? "—" : nf(hUsuario,1) + " h", (soloEventos ? "equivalente, promedio del país (no filtra por zona)" : "equivalente en el rango" + (hUsuario != null && ds.length >= 28 ? " · " + nf(hUsuario/ds.length*30,1) + " h al mes" : ""))],
     ["Duración promedio", durProm == null ? "—" : nf(durProm,1) + " h", dursEv.length ? "por evento · mediana " + nf(mediana(dursEv),1) + " h" : "sin horas de inicio y fin"],
     ["Mayor evento", mayor ? nf(mayor,1) : "—", "MW desconectados"],
     ["Margen minimo de reserva", marMin==null?"—":nf(marMin), "MW en punta nocturna"],
@@ -1613,8 +1622,8 @@ function render(){
     ["Costo · corte imprevisto", "$" + nf(ensTot*CENS.imp/1e6,1) + " M", "USD, a " + nf(CENS.imp) + "/MWh (CRIE, Honduras)"],
   ];
   $("#kpis").innerHTML = tiles.map(([et,vl,un],i) =>
-    `<div class="kpi${i>=7 ? " costo" : ""}"><span class="et">${et}</span>
-     <span class="vl${i===6 && marMin<0 ? " neg":""}">${vl}</span>
+    `<div class="kpi${i>=8 ? " costo" : ""}"><span class="et">${et}</span>
+     <span class="vl${i===7 && marMin<0 ? " neg":""}">${vl}</span>
      <span class="un">${un}</span></div>`).join("");
 
   /* alerta */
