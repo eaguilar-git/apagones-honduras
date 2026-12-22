@@ -409,7 +409,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .kpi .vl{font-family:"Outfit",sans-serif; font-size:27px; font-weight:700; letter-spacing:-.02em; line-height:1.15; white-space:nowrap}
 .kpi.costo{background:linear-gradient(0deg, color-mix(in srgb, var(--oro) 16%, var(--panel)), var(--panel))}
 .kpi.costo .vl{color:var(--rojo)}
-@media (min-width:900px){.kpis{grid-template-columns:repeat(6,1fr)} .kpi.costo{grid-column:span 2}}
+@media (min-width:900px){.kpis{grid-template-columns:repeat(7,1fr)} .kpi.costo{grid-column:span 2} .kpi.costo:nth-child(8){grid-column:span 3}}
 :root[data-theme="dark"] .kpi.costo .vl{color:var(--s2)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kpi.costo .vl{color:var(--s2)}}
 .kpi .un{font-size:11px; color:var(--ink-3); font-weight:500}
@@ -1593,6 +1593,10 @@ function render(){
   const unEns = soloEventos ? "MWh · total del país, no filtra por zona ni línea" : "MWh";
   const prMax = ds.reduce((a,d)=>Math.max(a, d.pr||0),0);
   const horas = ev.reduce((a,e)=>a+(e.h||0),0);
+  // duracion por evento; se descartan las de 23 h o mas: son horas de fin escritas
+  // antes que la de inicio en el informe (p. ej. "de 14:21 h a 14:11 h"), no apagones de un dia
+  const dursEv = ev.map(e => e.h).filter(x => x > 0 && x < 23);
+  const durProm = dursEv.length ? dursEv.reduce((a,b)=>a+b,0) / dursEv.length : null;
   const mayor = ev.reduce((a,e)=>Math.max(a, e.mw||0), 0);
   const mars = ds.map(d=>d.mar).filter(v=>v!=null);
   const marMin = mars.length ? Math.min(...mars) : null;
@@ -1601,6 +1605,7 @@ function render(){
     ["Promedio por dia", nf(ds.length ? ensTot/ds.length : 0), "MWh"],
     ["Eventos de apagon", nf(ev.length), ds.length+" dias con informe"],
     ["Horas de interrupcion", nf(horas,1), "suma de eventos"],
+    ["Duración promedio", durProm == null ? "—" : nf(durProm,1) + " h", dursEv.length ? "por evento · mediana " + nf(mediana(dursEv),1) + " h" : "sin horas de inicio y fin"],
     ["Mayor evento", mayor ? nf(mayor,1) : "—", "MW desconectados"],
     ["Margen minimo de reserva", marMin==null?"—":nf(marMin), "MW en punta nocturna"],
     ["Costo ENS · CRIE", "$" + nf(cxTot/1e6,1) + " M", "USD, escalonado (prom. " + nf(ensTot ? cxTot/ensTot : 0) + "/MWh)"],
@@ -1608,8 +1613,8 @@ function render(){
     ["Costo · corte imprevisto", "$" + nf(ensTot*CENS.imp/1e6,1) + " M", "USD, a " + nf(CENS.imp) + "/MWh (CRIE, Honduras)"],
   ];
   $("#kpis").innerHTML = tiles.map(([et,vl,un],i) =>
-    `<div class="kpi${i>=6 ? " costo" : ""}"><span class="et">${et}</span>
-     <span class="vl${i===5 && marMin<0 ? " neg":""}">${vl}</span>
+    `<div class="kpi${i>=7 ? " costo" : ""}"><span class="et">${et}</span>
+     <span class="vl${i===6 && marMin<0 ? " neg":""}">${vl}</span>
      <span class="un">${un}</span></div>`).join("");
 
   /* alerta */
