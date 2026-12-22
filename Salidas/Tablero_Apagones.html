@@ -171,7 +171,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--s1); outline-of
 .kpi .vl{font-family:"Outfit",sans-serif; font-size:27px; font-weight:700; letter-spacing:-.02em; line-height:1.15; white-space:nowrap}
 .kpi.costo{background:linear-gradient(0deg, color-mix(in srgb, var(--oro) 16%, var(--panel)), var(--panel))}
 .kpi.costo .vl{color:var(--rojo)}
-@media (min-width:900px){.kpis{grid-template-columns:repeat(8,1fr)} .kpi.costo{grid-column:span 3} .kpi.costo:nth-child(11){grid-column:span 2}}
+@media (min-width:900px){.kpis{grid-template-columns:repeat(7,1fr)} .kpi.costo{grid-column:span 2} .kpi.costo:nth-child(8){grid-column:span 3}}
 :root[data-theme="dark"] .kpi.costo .vl{color:var(--s2)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kpi.costo .vl{color:var(--s2)}}
 .kpi .un{font-size:11px; color:var(--ink-3); font-weight:500}
@@ -1371,18 +1371,17 @@ function render(){
     ["Energia no suministrada", nf(ensTot), unEns],
     ["Promedio por dia", nf(ds.length ? ensTot/ds.length : 0), "MWh"],
     ["Eventos de apagon", nf(ev.length), ds.length+" dias con informe"],
-    ["Horas de interrupcion", nf(horas,1), "suma de eventos"],
     ["Horas sin luz por usuario", hUsuario == null ? "—" : nf(hUsuario,1) + " h", (soloEventos ? "equivalente, promedio del país (no filtra por zona)" : "equivalente en el rango" + (hUsuario != null && ds.length >= 28 ? " · " + nf(hUsuario/ds.length*30,1) + " h al mes" : ""))],
     ["Duración promedio", durProm == null ? "—" : nf(durProm,1) + " h", dursEv.length ? "por evento · mediana " + nf(mediana(dursEv),1) + " h" : "sin horas de inicio y fin"],
     ["Mayor evento", mayor ? nf(mayor,1) : "—", "MW desconectados"],
     ["Margen minimo de reserva", marMin==null?"—":nf(marMin), "MW en punta nocturna"],
+    ["Costo · corte imprevisto", "$" + nf(ensTot*CENS.imp/1e6,1) + " M", "USD, a " + nf(CENS.imp) + "/MWh (CRIE, Honduras)"],
     ["Costo ENS · CRIE", "$" + nf(cxTot/1e6,1) + " M", "USD, escalonado (prom. " + nf(ensTot ? cxTot/ensTot : 0) + "/MWh)"],
     ["Costo ENS · CREE", "$" + nf(ensTot*CENS.cree/1e6,1) + " M", "USD, a " + nf(CENS.cree) + "/MWh"],
-    ["Costo · corte imprevisto", "$" + nf(ensTot*CENS.imp/1e6,1) + " M", "USD, a " + nf(CENS.imp) + "/MWh (CRIE, Honduras)"],
   ];
   $("#kpis").innerHTML = tiles.map(([et,vl,un],i) =>
-    `<div class="kpi${i>=8 ? " costo" : ""}"><span class="et">${et}</span>
-     <span class="vl${i===7 && marMin<0 ? " neg":""}">${vl}</span>
+    `<div class="kpi${i>=7 ? " costo" : ""}"><span class="et">${et}</span>
+     <span class="vl${i===6 && marMin<0 ? " neg":""}">${vl}</span>
      <span class="un">${un}</span></div>`).join("");
 
   /* alerta */
