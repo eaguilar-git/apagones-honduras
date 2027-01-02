@@ -1,3 +1,4 @@
 ﻿periodo,dias_con_datos,ens_total_mwh,ens_deficit_generacion_mwh,ens_criterios_calidad_mwh,ens_fallas_td_mwh,dias_con_deficit_generacion,demanda_pico_max_mw,margen_reserva_noche_min_mw,margen_reserva_noche_prom_pct,carga_no_suplida_pico_prom_mw,costo_ens_usd_cree,costo_ens_usd_crie
 2025,58,8264.43,0.0,38.28,8226.14,0,1793.36,351.52,43.52,4.6,2685940.0,4198330
 2026,364,119503.56,4971.02,6267.08,108265.54,16,2133.52,-107.12,23.13,14.69,38838657.0,61123509
+2027,1,9.42,0.0,0.0,9.42,0,1221.33,884.62,72.43,0.15,3062.0,4785
